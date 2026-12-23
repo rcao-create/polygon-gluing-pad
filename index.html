@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<title>Polygon gluing pad</title>
+<meta name="description" content="Draw polygons, pair their edges, and see them glued into a closed surface you can turn and draw on.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* A black note page: yellow ink for shapes, red for drawing. One palette in every theme. */
+:root{color-scheme:dark;--bg:#050505;--bar:#1b1b1c;--line:#38383a;--ink:#f2efe6;--dim:#aaa69b;--yel:#fbc531;--red:#f0392f;--blu:#3d9bff;--redt:#ff6a60;--box:#161617f2;--on:#3a3a3d;--sh:#000}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 KaTeX_Main,KaTeX_Math,"Latin Modern Roman","CMU Serif",Georgia,serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button,select{font:inherit;font-size:15px;color:var(--ink);background:transparent;border:1px solid transparent;border-radius:12px;min-height:44px;padding:0 10px;cursor:pointer;touch-action:manipulation}
+button:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid var(--blu);outline-offset:1px}
+button:disabled{opacity:.35}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+[hidden]{display:none!important}
+:root.light{color-scheme:light;--bg:#fff;--bar:#f3f2ee;--line:#cdc9bf;--ink:#151515;--dim:#625f57;--yel:#a87600;--red:#dc2418;--redt:#dc2418;--box:#faf9f6f5;--on:#e4e1d8;--sh:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+</head><body>
+<style>
+main{height:100%;display:grid;grid-template:minmax(0,1fr) minmax(0,1fr)/minmax(0,1fr)}
+@media(min-aspect-ratio:1/1){main{grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(0,1fr)}}
+.pane{position:relative;overflow:hidden}
+#top{border-bottom:1px solid var(--line)}
+@media(min-aspect-ratio:1/1){#top{border:0;border-right:1px solid var(--line)}}
+/* Floating toolbox: drag it by the strip on top. */
+#box{position:absolute;left:8px;top:8px;width:86px;background:var(--box);border:1px solid var(--line);border-radius:6px;z-index:2;display:flex;flex-direction:column;max-height:calc(100% - 16px)}
+#inner{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:thin;border-radius:0 0 6px 6px}
+#grip{flex:none;touch-action:none;height:16px;cursor:grab;display:grid;place-items:center;border-bottom:1px solid var(--line)}
+#grip::after{content:"";width:26px;height:4px;border-block:1px solid #77746c}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;padding:2px}
+#grid button{min-height:38px;padding:0;border-radius:4px;display:grid;place-items:center}
+#grid svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+#grid button[aria-pressed=true]{background:var(--on);border-color:#77746c}
+#grid #t-slit{grid-column:1/-1}#grid #t-slit svg{width:58px}
+.yel{color:var(--yel)}.red{color:var(--redt)}
+#box .row{display:block;width:100%;min-height:34px;padding:0 2px;font-size:14px;border-radius:0;border-width:1px 0 0;border-color:var(--line);text-align:center;background:transparent}
+#ex{appearance:none;-webkit-appearance:none;text-align-last:center}#ex option{background:var(--bar)}
+#straight{line-height:1.1;min-height:46px!important}#straight i{font-style:normal;display:block;color:var(--dim)}
+#straight[aria-checked=true] i{color:var(--yel)}
+@media(max-height:380px){#grid button{min-height:32px}#box .row{min-height:29px}#straight{min-height:36px!important}#grid svg{width:20px;height:20px}}
+#hint{position:absolute;left:104px;right:12px;bottom:7px;margin:0;font-size:15px;line-height:1.25;text-align:center;color:var(--dim);pointer-events:none;text-shadow:0 0 4px var(--sh),0 0 4px var(--sh)}
+#hint.bad{color:var(--redt)}
+#menu{position:absolute;display:flex;white-space:nowrap;width:max-content;z-index:3;gap:2px;background:var(--bar);border:1px solid var(--line);border-radius:14px;padding:2px;transform:translate(-50%,0)}
+</style>
+<main>
+<section class="pane" id="top"><canvas id="pad" aria-label="Polygon drawing pad"></canvas><p id="hint" role="status"></p>
+<div id="menu" hidden><button id="flip">Flip arrow</button><button id="unpair">Unpair</button><button id="mkhole">Make it a hole</button><button id="mksep">Separate shape</button></div>
+<div id="box" role="toolbar" aria-label="Tools"><div id="grip" title="Drag to move"></div><div id="inner"><div id="grid">
+<button id="t-draw" class="yel" title="Draw polygon" aria-label="Draw polygon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17 8 5l11 3-2 11z"/><g fill="currentColor"><circle cx="5" cy="17" r="1.6"/><circle cx="8" cy="5" r="1.6"/><circle cx="19" cy="8" r="1.6"/><circle cx="17" cy="19" r="1.6"/></g></svg></button>
+<button id="r-free" class="red" title="Red pen" aria-label="Red pen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15c3-9 6-9 7-4s4 6 9-4"/></svg></button>
+<button id="t-add" class="yel" title="Add vertex" aria-label="Add vertex"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17 21 7M6 4v6M3 7h6"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg></button>
+<button id="r-line" class="red" title="Red straight line" aria-label="Red straight line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19 20 5"/></svg></button>
+<button id="t-pair" class="yel" title="Pair edges" aria-label="Pair edges"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20 9 4M15 20l4-16M4.6 11.5 7.3 9l1.5 3.3M14.6 11.5 17.3 9l1.5 3.3"/></svg></button>
+<button id="r-fill" class="red" title="Fill red" aria-label="Fill red"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 11 4l8 7-8 8zM8.500 3.500 11 6"/><path d="M5.500 12h12.500L11 18.500z" fill="currentColor"/><path d="M20.500 15c1.500 2.200 1.300 4 0 4s-1.500-1.800 0-4z" fill="currentColor"/></svg></button>
+<button id="t-slit" class="yel" title="Make slit" aria-label="Make slit"><svg viewBox="0 0 60 24" aria-hidden="true"><path d="M7 12Q30-3 53 12Q30 27 7 12Z"/><g fill="currentColor"><circle cx="7" cy="12" r="2"/><circle cx="53" cy="12" r="2"/></g></svg></button>
+<button id="t-move" class="" title="Move" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9.500 5.500 12 3l2.500 2.500M9.500 18.500 12 21l2.500-2.500M5.500 9.500 3 12l2.500 2.500M18.500 9.500 21 12l-2.500 2.500"/></svg></button>
+<button id="t-erase" class="" title="Erase" aria-label="Erase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19 4 14 14 4l6 6-9 9zM9 9l6 6M9 19h11"/></svg></button>
+<button id="undo" class="" title="Undo" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4"/></svg></button>
+<button id="redo" class="" title="Redo" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h4"/></svg></button>
+</div><button class="row" id="straight" role="switch" aria-checked="true">Straight edges<i>on</i></button><button class="row" id="r-clear">Clear red</button><select class="row" id="ex" aria-label="Load an example"></select></div></div></section>
+
+<style>
+#bot{background:var(--bg)}
+#info{position:absolute;left:14px;top:8px;right:100px;pointer-events:none;margin:0;text-shadow:0 0 5px var(--sh),0 0 5px var(--sh)}
+#info b{font-size:20px;font-weight:400;display:block}#info span{font-size:15px;color:var(--dim)}
+#msg{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px 60px;color:var(--dim);pointer-events:none}
+#wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--bar);border:1px solid var(--line);border-radius:20px;padding:8px 18px;pointer-events:none}
+
+#ondraw[aria-pressed=true]{color:var(--redt)}#gl.pen{cursor:crosshair!important}
+#gl{cursor:grab}#gl:active{cursor:grabbing}
+#corner{position:absolute;right:6px;top:4px;z-index:2}#corner>button{width:44px;padding:0;color:var(--dim)}#corner svg{width:24px;height:24px;display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}#pdf{width:min(94vw,560px);height:min(94%,860px);max-width:none;max-height:none;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--bar);color:var(--ink);overflow:hidden}#pdf[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}#pdf::backdrop{background:#000a}
+#pdf .kinds,#pdf .acts{display:flex;gap:4px;padding:8px;justify-content:center;flex-wrap:wrap}#pdf .kinds button[aria-pressed=true]{background:var(--on);border-color:var(--dim)}#pdf .acts button{border-color:var(--line);padding:0 16px}#pdf #save{background:var(--ink);color:var(--bar)}
+#page{overflow:auto;padding:12px;background:#8a8a8a;display:grid;place-items:center}#page canvas{width:auto;height:auto;max-width:100%;max-height:100%;box-shadow:0 2px 14px #0007;touch-action:auto}#note{flex-basis:100%;text-align:center;margin:0;font-size:14px;color:var(--dim)}
+#paper{display:none}@media print{@page{size:letter;margin:0}html,body{height:auto;overflow:visible;background:#fff}body>*{display:none!important}body>#paper{display:block!important;width:auto;height:98vh;margin:0 auto}}
+#view{position:absolute;left:6px;bottom:6px;display:grid}
+#view button{font-size:14px;color:var(--dim);padding:0 8px;text-align:left}
+#tags span{position:absolute;left:0;top:0;font:italic 20px KaTeX_Math,Georgia,serif;pointer-events:none;text-shadow:0 0 4px var(--sh),0 0 4px var(--sh),0 0 2px var(--sh)}
+@media(max-height:380px){#info b{font-size:17px}#info span{font-size:13px}}
+</style>
+<section class="pane" id="bot"><canvas id="gl" tabindex="0" aria-label="Glued surface in 3D. Drag or use arrow keys to turn it."></canvas><div id="tags" aria-hidden="true"></div>
+<p id="info"><b></b><span></span></p><div id="msg" hidden></div><div id="wait" hidden>Gluing…</div>
+<div id="corner"><button id="mode" title="Light or dark" aria-label="Switch to light mode"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/></svg></button><button id="print" title="Print or save as PDF" aria-label="Print or save as PDF" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3.500h10V9M7 17H4V9h16v8h-3M7 14h10v6.500H7z"/></svg></button>
+</div>
+<div id="view"><button id="ondraw" aria-pressed="false" hidden>Draw on surface</button><button id="kind" hidden></button><button id="see">Shade</button></div></section>
+</main>
+<dialog id="pdf" aria-label="Print preview"><div class="kinds"><button data-k="both">Polygon and surface</button><button data-k="pad">Polygon only</button><button data-k="surf">Surface only</button></div><div id="page"></div><div class="acts"><p id="note" role="status"></p><button id="closep">Cancel</button><button id="doprint" hidden>Print</button><button id="save">Save PDF</button></div></dialog>
+<img id="paper" alt="">
+<script id="engine">
+/* Gluing engine: polygon + side pairing -> map onto a surface in 3D.
+   A "disc" is a triangulated disc whose boundary is a cyclic list of labelled sides.
+   Cutting along a diagonal and regluing along a side never changes the surface, only the
+   polygon that represents it. We do this to the user's polygon and to a model surface until both
+   show the same side word, then overlay the two polygons to get the map. */
+const Topo = (() => {
+const rngOf = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const mod = (a, n) => ((a % n) + n) % n;
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]], dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const lerp = (a, b, t) => a.map((x, i) => x + (b[i]-x)*t);
+const mix = (a, b, t) => { if (Array.isArray(a)) return lerp(a, b, t); const o = {}; for (const k in a) o[k] = a[k]*(1-t); for (const k in b) o[k] = (o[k]||0)+b[k]*t; return o; };
+let nextLabel = 0; const fresh = () => '#' + nextLabel++;
+
+/* ---------- words ---------- */
+function classes(w) { // vertex class of the corner at the start of each side
+  const n = w.length, p = w.map((_, i) => i), f = i => p[i] === i ? i : (p[i] = f(p[i]));
+  const at = {};
+  w.forEach((s, i) => { const a = s.d > 0 ? i : (i+1)%n, b = s.d > 0 ? (i+1)%n : i;
+    if (at[s.l]) { p[f(a)] = f(at[s.l][0]); p[f(b)] = f(at[s.l][1]); } else at[s.l] = [a, b]; });
+  return p.map((_, i) => f(i));
+}
+const orientable = w => { const m = {}; return w.every(s => m[s.l] ? m[s.l] === -s.d : (m[s.l] = s.d, true)); };
+function classify(w) {
+  const V = new Set(classes(w)).size, E = w.length/2, chi = V - E + 1, o = orientable(w);
+  return { V, E, chi, orientable: o, genus: o ? (2-chi)/2 : 2-chi };
+}
+function wordCutGlue(w, i, j, k, L) { // cut corner i -> corner j, reglue along side k (i<=k<j)
+  const A = [...w.slice(i, j), { l: L, d: -1 }], B = [...w.slice(j), ...w.slice(0, i), { l: L, d: 1 }];
+  return joinSides(A, k - i, B, B.findIndex(s => s.l === w[k].l), x => ({ l: x.l, d: -x.d }));
+}
+function joinSides(A, a, B, b, flip) {
+  if (A[a].d === B[b].d) { B = B.map(flip).reverse(); b = B.length-1-b; }
+  return [...A.slice(a+1), ...A.slice(0, a), ...B.slice(b+1), ...B.slice(0, b)];
+}
+function key(w) {
+  const n = w.length; let best = null;
+  for (const v of [w, w.map(s => ({ l: s.l, d: -s.d })).reverse()]) for (let r = 0; r < n; r++) {
+    const m = {}; let c = 0, s = '';
+    for (let i = 0; i < n; i++) { const x = v[(i+r)%n], q = m[x.l];
+      if (!q) { m[x.l] = [c, x.d]; s += String.fromCharCode(97+c++); } else s += String.fromCharCode((q[1] === x.d ? 97 : 65) + q[0]); }
+    if (best === null || s < best) best = s;
+  }
+  return best;
+}
+function moves(w) {
+  const n = w.length, out = [];
+  for (let i = 0; i < n; i++) for (let j = i+2; j < n; j++) { if (j-i > n-2) continue;
+    for (let k = i; k < j; k++) { const p = w.findIndex((s, q) => q !== k && s.l === w[k].l); if (p < i || p >= j) out.push([i, j, k]); } }
+  return out;
+}
+const shuffle = (a, r) => { for (let i = a.length-1; i > 0; i--) { const j = r()*(i+1)|0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function meet(w1, w2, rng) { // shortest move lists taking both words to a common one
+  const side = w => { const k = key(w); return { seen: new Map([[k, { w, path: [] }]]), front: [k] }; };
+  const S = [side(w1), side(w2)];
+  const hit = k => S[0].seen.has(k) && S[1].seen.has(k) ? [S[0].seen.get(k), S[1].seen.get(k)] : null;
+  let h = hit(S[0].front[0]); if (h) return h;
+  while (S[0].front.length + S[1].front.length) {
+    const s = S[0].front.length && (S[0].front.length <= S[1].front.length || !S[1].front.length) ? S[0] : S[1], nf = [];
+    for (const k0 of shuffle(s.front, rng)) { const { w, path } = s.seen.get(k0);
+      for (const m of shuffle(moves(w), rng)) { const L = fresh(), v = wordCutGlue(w, ...m, L), k = key(v);
+        if (s.seen.has(k)) continue; s.seen.set(k, { w: v, path: [...path, m] }); nf.push(k);
+        if ((h = hit(k))) return h; } }
+    s.front = nf;
+  }
+  return null;
+}
+
+/* ---------- discs ---------- */
+// disc: { pay:[payload vectors], gid:[], tris:[[a,b,c,parent]], sides:[{l,d,v}], xy:[] }
+const boundarySet = D => { const s = new Set(); D.sides.forEach(q => q.v.forEach(v => s.add(v))); return s; };
+function splitEdges(D, want) { // want(u,v,count) -> t in (0,1) measured from u, or 0
+  const N = D.gid.length * 2 + 7, cnt = new Map(), K = (a, b) => a < b ? a*N+b : b*N+a;
+  for (const t of D.tris) for (let e = 0; e < 3; e++) { const k = K(t[e], t[(e+1)%3]); cnt.set(k, (cnt.get(k)||0)+1); }
+  const mid = new Map(), made = [];
+  for (const [k, c] of cnt) { const u = Math.floor(k/N), v = k % N, t = want(u, v, c);
+    if (t) { const m = D.gid.length; D.gid.push(-1); D.pay.push(mix(D.pay[u], D.pay[v], t)); if (D.xy) D.xy.push(lerp(D.xy[u], D.xy[v], t)); mid.set(k, m); made.push(m); } }
+  if (!made.length) return made;
+  const out = [];
+  for (const t of D.tris) { const m = [0,1,2].map(e => mid.get(K(t[e], t[(e+1)%3]))), n = m.filter(x => x !== undefined).length, p = t[3];
+    if (!n) out.push(t);
+    else if (n === 3) out.push([t[0],m[0],m[2],p],[m[0],t[1],m[1],p],[m[2],m[1],t[2],p],[m[0],m[1],m[2],p]);
+    else { let e = 0; while (n === 1 ? m[e] === undefined : m[(e+1)%3] !== undefined) e++;
+      const a = t[e], b = t[(e+1)%3], c = t[(e+2)%3];
+      if (n === 1) out.push([a,m[e],c,p],[m[e],b,c,p]);
+      else out.push([a,m[e],m[(e+2)%3],p],[m[e],b,c,p],[m[e],c,m[(e+2)%3],p]); } }
+  D.tris = out; return made;
+}
+const splitChords = D => { const B = boundarySet(D); splitEdges(D, (u, v, c) => c === 2 && B.has(u) && B.has(v) ? .5 : 0); };
+const cornerPos = (i, n) => [Math.cos(2*Math.PI*i/n), Math.sin(2*Math.PI*i/n)];
+function tutte(D) { // straighten the disc into a regular polygon, one edge per side
+  splitChords(D);
+  const n = D.sides.length, N = D.gid.length, xy = D.xy = Array(N).fill(null);
+  D.sides.forEach((s, i) => { const m = s.v.length-1; for (let k = 0; k < m; k++)
+    xy[s.v[k]] = n === 2 ? cornerPos(i*m+k, 2*m) : lerp(cornerPos(i, n), cornerPos(i+1, n), k/m); });
+  const nb = Array.from({ length: N }, () => new Set());
+  for (const [a,b,c] of D.tris) { nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b); }
+  const idx = new Int32Array(N).fill(-1), inn = []; for (let v = 0; v < N; v++) if (!xy[v] && nb[v].size) { idx[v] = inn.length; inn.push(v); }
+  const M = inn.length, st = new Int32Array(M+1), adj = [], deg = new Float64Array(M), rhs = [new Float64Array(M), new Float64Array(M)];
+  inn.forEach((v, i) => { deg[i] = nb[v].size; for (const u of nb[v]) if (idx[u] >= 0) adj.push(idx[u]); else { rhs[0][i] += xy[u][0]; rhs[1][i] += xy[u][1]; } st[i+1] = adj.length; });
+  const A = Int32Array.from(adj);
+  const sol = rhs.map(b => { const x = new Float64Array(M), r = b.slice(), p = new Float64Array(M), q = new Float64Array(M); let rz = 0;
+    for (let i = 0; i < M; i++) { p[i] = r[i]/deg[i]; rz += r[i]*p[i]; } const stop = rz*1e-17 + 1e-300;
+    for (let it = 0; it < 3000 && rz > stop; it++) { let pq = 0;
+      for (let i = 0; i < M; i++) { let s = deg[i]*p[i]; for (let k = st[i]; k < st[i+1]; k++) s -= p[A[k]]; q[i] = s; pq += s*p[i]; }
+      const al = rz/pq; let nz = 0; for (let i = 0; i < M; i++) { x[i] += al*p[i]; r[i] -= al*q[i]; nz += r[i]*r[i]/deg[i]; }
+      const be = nz/rz; rz = nz; for (let i = 0; i < M; i++) p[i] = r[i]/deg[i] + be*p[i]; }
+    return x; });
+  inn.forEach((v, i) => xy[v] = [sol[0][i], sol[1][i]]);
+  for (let v = 0; v < N; v++) if (!xy[v]) xy[v] = [0, 0];
+  return D;
+}
+function extract(D, tris, sides) {
+  const m = new Map(), R = { pay: [], gid: [], tris: [], sides: [] };
+  const id = v => { let k = m.get(v); if (k === undefined) { k = R.gid.length; m.set(v, k); R.gid.push(D.gid[v]); R.pay.push(D.pay[v]); } return k; };
+  R.tris = tris.map(t => [id(t[0]), id(t[1]), id(t[2]), t[3]]); R.sides = sides.map(s => ({ l: s.l, d: s.d, v: s.v.map(id) })); return R;
+}
+function cut(D, i, j, L) {
+  tutte(D);
+  const S = D.sides, P = S[i].v[0], Q = S[j].v[0], [px, py] = D.xy[P], dx = D.xy[Q][0]-px, dy = D.xy[Q][1]-py;
+  const N = D.gid.length, h = new Float64Array(N), sg = new Int8Array(N);
+  for (let v = 0; v < N; v++) { h[v] = dx*(D.xy[v][1]-py) - dy*(D.xy[v][0]-px); sg[v] = h[v] >= 0 ? 1 : -1; }
+  S.forEach((s, k) => s.v.forEach(v => sg[v] = k >= i && k < j ? -1 : 1)); sg[P] = sg[Q] = 0;
+  const made = splitEdges(D, (u, v) => sg[u]*sg[v] < 0 ? Math.min(.98, Math.max(.02, Math.abs(h[u])/(Math.abs(h[u])+Math.abs(h[v])+1e-300))) : 0);
+  // order the diagonal by walking along the triangles' shared edges
+  const isD = new Set([P, Q, ...made]), nbr = new Map([...isD].map(v => [v, new Set()])), tA = [], tB = [];
+  for (const t of D.tris) { let s = 0; for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3]; if (a < N) s += sg[a]; if (isD.has(a) && isD.has(b)) { nbr.get(a).add(b); nbr.get(b).add(a); } } (s < 0 ? tA : tB).push(t); }
+  const chain = [P]; let prev = -1, cur = P;
+  while (cur !== Q) { const nx = [...nbr.get(cur)].find(v => v !== prev); if (nx === undefined || chain.length > isD.size) throw Error('cut'); prev = cur; cur = nx; chain.push(cur); }
+  return [extract(D, tA, [...S.slice(i, j), { l: L, d: -1, v: [...chain].reverse() }]), extract(D, tB, [...S.slice(j), ...S.slice(0, i), { l: L, d: 1, v: chain }])];
+}
+const flipSide = s => ({ l: s.l, d: -s.d, v: [...s.v].reverse() });
+const mirror = D => ({ ...D, xy: null, tris: D.tris.map(t => [t[0], t[2], t[1], t[3]]), sides: D.sides.map(flipSide).reverse() });
+function merge(D, pairs, sides) { const to = new Map(pairs.map(([a, b]) => [b, a])), g = v => to.has(v) ? to.get(v) : v;
+  return extract(D, D.tris.map(t => [g(t[0]), g(t[1]), g(t[2]), t[3]]), sides.map(s => ({ ...s, v: s.v.map(g) }))); }
+function glue(A, a, B, b) {
+  if (A.sides[a].d === B.sides[b].d) { B = mirror(B); b = B.sides.length-1-b; }
+  splitChords(A); splitChords(B);
+  const o = A.gid.length, sh = s => ({ ...s, v: s.v.map(v => v+o) }), Bs = B.sides.map(sh), va = A.sides[a].v, vb = [...Bs[b].v].reverse();
+  const D = { gid: [...A.gid, ...B.gid], pay: [...A.pay, ...B.pay], tris: [...A.tris, ...B.tris.map(t => [t[0]+o, t[1]+o, t[2]+o, t[3]])] };
+  return merge(D, va.map((v, k) => [v, vb[k]]), joinSides(A.sides, a, Bs, b, flipSide));
+}
+function zip(D, i) { // glue side i to the next side, its inverse
+  if (i === D.sides.length-1) { D.sides = [D.sides[i], ...D.sides.slice(0, i)]; i = 0; }
+  splitChords(D);
+  const x = D.sides[i].v, y = [...D.sides[i+1].v].reverse(), tw = new Map();
+  x.forEach((v, k) => { if (v !== y[k]) { tw.set(v, y[k]); tw.set(y[k], -1); } });
+  const nx = new Map(); for (const t of D.tris) for (let e = 0; e < 3; e++) for (const f of [1, 2]) { const a = t[e], b = t[(e+f)%3]; if (tw.has(a)) { if (!nx.has(a)) nx.set(a, new Set()); nx.get(a).add(b); } }
+  const Y = new Map(x.map((v, k) => [y[k], v]).filter(([a, b]) => a !== b)), B = boundarySet(D);
+  splitEdges(D, (u, v) => { for (const [a, q] of [[u, v], [v, u]]) if (Y.has(a) && !B.has(q) && nx.get(Y.get(a)).has(q)) return .5; return 0; });
+  return merge(D, x.map((v, k) => [v, y[k]]).filter(([a, b]) => a !== b), [...D.sides.slice(0, i), ...D.sides.slice(i+2)]);
+}
+function cutGlue(D, i, j, k) { const l = D.sides[k].l, [A, B] = cut(D, i, j, fresh()); return glue(A, k-i, B, B.sides.findIndex(s => s.l === l)); }
+function reduce(D, rng) { // cancel x x^-1 and merge corners until one corner class is left
+  for (let guard = 0; guard < 200; guard++) {
+    const w = D.sides, n = w.length; if (n === 2) return D;
+    const z = w.findIndex((s, i) => { const t = w[(i+1)%n]; return s.l === t.l && s.d === -t.d; });
+    if (z >= 0) { D = zip(D, z); continue; }
+    const c = classes(w), cnt = {}; c.forEach(x => cnt[x] = (cnt[x]||0)+1);
+    const ks = Object.keys(cnt).map(Number); if (ks.length === 1) return D;
+    const lo = Math.min(...ks.map(x => cnt[x])), P = shuffle(ks.filter(x => cnt[x] === lo), rng)[0];
+    // corner v (class P) between sides e: q->v and f: v->r with q not in P; cut q-r and reglue along f
+    const v = shuffle(c.map((x, i) => i).filter(i => c[i] === P && c[mod(i-1, n)] !== P), rng)[0], q = mod(v-1, n);
+    D.sides = [...w.slice(q), ...w.slice(0, q)];
+    D = cutGlue(D, 0, 2, 1);
+  }
+  throw Error('reduce');
+}
+function weld(discs) { // global vertex ids from the side labels
+  let off = 0; const offs = discs.map(D => { const o = off; off += D.gid.length; return o; });
+  const p = Int32Array.from({ length: off }, (_, i) => i), f = i => { while (p[i] !== i) i = p[i] = p[p[i]]; return i; }, at = {};
+  discs.forEach((D, q) => D.sides.forEach(s => { const v = (s.d > 0 ? s.v : [...s.v].reverse()).map(x => x+offs[q]);
+    if (at[s.l]) v.forEach((x, k) => p[f(x)] = f(at[s.l][k])); else at[s.l] = v; }));
+  const id = new Map(), pay = [];
+  discs.forEach((D, q) => D.gid = D.gid.map((_, i) => { const r = f(i+offs[q]); if (!id.has(r)) { id.set(r, id.size); pay.push(D.pay[i]); } return id.get(r); }));
+  let t = 0; const tris = []; discs.forEach(D => D.tris = D.tris.map(x => { tris.push([D.gid[x[0]], D.gid[x[1]], D.gid[x[2]]]); return [x[0], x[1], x[2], t++]; }));
+  return { n: id.size, pay, tris };
+}
+const copy = D => ({ gid: [...D.gid], pay: [...D.pay], tris: [...D.tris], sides: D.sides.map(s => ({ ...s })) });
+
+function joinDiscs(ds, rng) { ds = [...ds]; while (ds.length > 1) { const a = ds.shift(), opts = []; a.sides.forEach((s, i) => ds.forEach((b, q) => b.sides.forEach((t, j) => { if (s.l === t.l) opts.push([i, q, j]); })));
+  const [i, q, j] = opts[rng()*opts.length|0], b = ds.splice(q, 1)[0]; ds.unshift(glue(a, i, b, j)); } return ds[0]; }
+function classifyAll(words) { // one connected set of polygons
+  const n = words.length, ds = words.map(w => w.map(s => ({ l: s.l, d: s.d }))); let a = ds.shift();
+  while (ds.length) { let hit; a.some((s, i) => ds.some((b, q) => { const j = b.findIndex(t => t.l === s.l); if (j >= 0) hit = [i, q, j]; return hit; })); const b = ds.splice(hit[1], 1)[0]; a = joinSides(a, hit[0], b, hit[2], x => ({ l: x.l, d: -x.d })); }
+  const c = classify(a); return { ...c, F: n, E: c.E+n-1 }; }
+
+/* ---------- model surfaces ---------- */
+function gridDisc(m, n, f, sidesOf) {
+  const id = (i, j) => i*(n+1)+j, D = { gid: [], pay: [], tris: [] };
+  for (let i = 0; i <= m; i++) for (let j = 0; j <= n; j++) { D.gid.push(0); D.pay.push(f(i/m, j/n)); }
+  for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { const a = id(i,j), b = id(i+1,j), c = id(i+1,j+1), d = id(i,j+1); (i+j)%2 ? D.tris.push([a,b,c],[a,c,d]) : D.tris.push([a,b,d],[b,c,d]); }
+  const R = (k, g) => Array.from({ length: k+1 }, (_, i) => g(i));
+  const v = [R(m, i => id(i,0)), R(n, j => id(m,j)), R(m, i => id(m-i,n)), R(n, j => id(0,n-j))];
+  D.sides = sidesOf.map(([l, d], i) => ({ l, d, v: v[i] })); return D;
+}
+function sphere(R = 1.55, m = 40, n = 72) {
+  const D = { gid: [0], pay: [[0,0,R]], tris: [] }, id = (i, j) => i === 0 ? 0 : i === m ? 1+(m-1)*(n+1) : 1+(i-1)*(n+1)+j;
+  for (let i = 1; i < m; i++) for (let j = 0; j <= n; j++) { const t = Math.PI*i/m, p = 2*Math.PI*j/n; D.gid.push(0); D.pay.push([R*Math.sin(t)*Math.cos(p), R*Math.sin(t)*Math.sin(p), R*Math.cos(t)]); }
+  D.gid.push(0); D.pay.push([0,0,-R]);
+  for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { const a = id(i,j), b = id(i+1,j), c = id(i+1,j+1), d = id(i,j+1); if (i < m-1) D.tris.push([a,b,c]); if (i > 0) D.tris.push([a,c,d]); }
+  const L = Array.from({ length: m+1 }, (_, i) => i);
+  D.sides = [{ l: 'a', d: 1, v: L.map(i => id(i,0)) }, { l: 'a', d: -1, v: L.map(i => id(m-i,n)) }]; return [D];
+}
+const torus = () => [gridDisc(80, 44, (s, t) => { const u = 2*Math.PI*s, v = 2*Math.PI*t, r = 1.3+.56*Math.cos(v); return [r*Math.cos(u), r*Math.sin(u), .56*Math.sin(v)]; }, [['a',1],['b',1],['a',-1],['b',-1]])];
+const klein = () => [gridDisc(110, 40, (s, t) => { const u = Math.PI*s, v = Math.PI/2+2*Math.PI*t, { sin, cos } = Math, c = cos(u), S = sin(u), k = cos(v);
+  const x = -2/15*c*(3*k-30*S+90*c**4*S-60*c**6*S+5*c*k*S);
+  const y = -1/15*S*(3*k-3*c**2*k-48*c**4*k+48*c**6*k-60*S+5*c*k*S-5*c**3*k*S-80*c**5*k*S+80*c**7*k*S);
+  return [x*.85, (y-2.1)*.85, 2/15*(3+5*c*S)*sin(v)*.85]; }, [['a',1],['b',1],['a',-1],['b',1]])];
+function rp2(kind) { const m = 34, n = 96, D = { gid: [0], pay: [], tris: [] };
+  const boy = (r, th) => { const pw = k => [r**k*Math.cos(k*th), r**k*Math.sin(k*th)], mul = (a, b) => [a[0]*b[0]-a[1]*b[1], a[0]*b[1]+a[1]*b[0]], div = (a, b) => { const q = b[0]**2+b[1]**2; return [(a[0]*b[0]+a[1]*b[1])/q, (a[1]*b[0]-a[0]*b[1])/q]; };
+    const z = pw(1), z3 = pw(3), z4 = pw(4), z6 = pw(6), s = Math.sqrt(5), a = [z6[0]+s*z3[0]-1, z6[1]+s*z3[1]];
+    const g1 = -1.5*div(mul(z, [1-z4[0], -z4[1]]), a)[1], g2 = -1.5*div(mul(z, [1+z4[0], z4[1]]), a)[0], g3 = div([1+z6[0], z6[1]], a)[1]-.5, g = g1*g1+g2*g2+g3*g3;
+    return [g1/g*1.25, g2/g*1.25, (g3/g+1.1)*1.25]; };
+  const cap = (r, th) => { const a = r*Math.PI/2, x = Math.sin(a)*Math.cos(th), y = Math.sin(a)*Math.sin(th), z = Math.cos(a); return [2.9*x*z, 2.9*y*z, 1.45*(z*z-x*x)+.1]; };
+  const f = kind === 'crosscap' ? cap : boy; D.pay.push(f(0, 0));
+  for (let i = 1; i <= m; i++) for (let j = 0; j < n; j++) { D.gid.push(0); D.pay.push(f(i/m, 2*Math.PI*j/n)); }
+  const id = (i, j) => i ? 1+(i-1)*n+j%n : 0;
+  for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { D.tris.push([id(i,j), id(i+1,j), id(i+1,j+1)]); if (i) D.tris.push([id(i,j), id(i+1,j+1), id(i,j+1)]); }
+  const h = n/2, L = Array.from({ length: h+1 }, (_, j) => j);
+  D.sides = [{ l: 'a', d: 1, v: L.map(j => id(m, j)) }, { l: 'a', d: 1, v: L.map(j => id(m, j+h)) }]; return [D];
+}
+function chain(g, caps) { // g handles in a row, with 0-2 cross-caps at the ends
+  const R = .86, r = .4, step = 2.1, h = g > 2 ? .15 : g > 1 ? .14 : .12, cx = Array.from({ length: g }, (_, i) => (i-(g-1)/2)*step), end = cx[g-1]+R+r, tube = .46;
+  const smin = (a, b, k) => { const q = Math.max(k-Math.abs(a-b), 0)/k; return Math.min(a, b)-q*q*k/4; };
+  const F = (x, y, z) => { let d = 9; for (const c of cx) d = smin(d, Math.hypot(Math.hypot(x-c, y)-R, z)-r, .35);
+    if (caps > 0) d = smin(d, Math.max(Math.hypot(y, z)-tube, end-.45-x), .3); if (caps > 1) d = smin(d, Math.max(Math.hypot(y, z)-tube, x+end-.45), .3); return d + 1.37e-5; };
+  const X1 = caps > 0 ? end+.3 : end+.25, X0 = caps > 1 ? -end-.3 : -end-.25;
+  const nx = Math.ceil((X1-X0)/h), hx = (X1-X0)/nx, ny = Math.ceil((R+r+.2)/h), nz = Math.ceil((Math.max(r, tube)+.2)/h);
+  const id = (i, j, k) => (i*(ny+1)+j)*(nz+1)+k, P = q => { const k = q%(nz+1), a = (q-k)/(nz+1), j = a%(ny+1); return [X0+(a-j)/(ny+1)*hx, j*h, k*h]; };
+  const val = new Float64Array((nx+1)*(ny+1)*(nz+1)); for (let q = 0; q < val.length; q++) val[q] = F(...P(q));
+  const vm = new Map(), pts = [], tris = [], Yo = [], Zo = [], Eo = [], VN = val.length;
+  const vert = (a, b) => { const K = a < b ? a*VN+b : b*VN+a; let v = vm.get(K); if (v !== undefined) return v; if (a > b) [a, b] = [b, a];
+    const p = P(a), q = P(b), t = Math.min(.92, Math.max(.08, val[a]/(val[a]-val[b]))); v = pts.length; vm.set(K, v); pts.push(lerp(p, q, t));
+    Yo.push(p[1] === 0 && q[1] === 0); Zo.push(p[2] === 0 && q[2] === 0); const at = X => Math.abs(p[0]-X) < 1e-9 && Math.abs(q[0]-X) < 1e-9; Eo.push(caps > 0 && at(X1) ? 1 : caps > 1 && at(X0) ? 2 : 0); return v; };
+  const grad = p => { const e = 1e-4, [x, y, z] = p; return [F(x+e,y,z)-F(x-e,y,z), F(x,y+e,z)-F(x,y-e,z), F(x,y,z+e)-F(x,y,z-e)].map(v => v/(2*e)); };
+  const add = (a, b, c) => { const n = cross(sub(pts[b], pts[a]), sub(pts[c], pts[a])), m = [0,1,2].map(i => (pts[a][i]+pts[b][i]+pts[c][i])/3); tris.push(dot(n, grad(m)) >= 0 ? [a,b,c] : [a,c,b]); };
+  const perms = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) for (const p of perms) {
+    const c = [i,j,k], T = [id(...c)]; for (const ax of p) { c[ax]++; T.push(id(...c)); }
+    const I = T.filter(q => val[q] < 0), O = T.filter(q => val[q] >= 0);
+    if (I.length === 1) add(...O.map(o => vert(I[0], o))); else if (O.length === 1) add(...I.map(o => vert(O[0], o)));
+    else if (I.length === 2) { const a = vert(I[0],O[0]), b = vert(I[0],O[1]), c2 = vert(I[1],O[1]), d = vert(I[1],O[0]); add(a,b,c2); add(a,c2,d); } }
+  // smooth along the surface; mirrored neighbours are implied by pinning the symmetry planes
+  const nb = pts.map(() => new Set()); tris.forEach(([a,b,c]) => { nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b); });
+  for (let it = 0; it < 14; it++) for (let v = 0; v < pts.length; v++) { let s = [0,0,0], w = 0;
+    for (const u of nb[v]) { const q = pts[u], my = Yo[v], mz = Zo[v], on = (my && !Yo[u] ? 2 : 1)*(mz && !Zo[u] ? 2 : 1); s[0] += on*q[0]; s[1] += my ? 0 : on*q[1]; s[2] += mz ? 0 : on*q[2]; w += on; }
+    const p = s.map(x => x/w); if (Eo[v]) p[0] = pts[v][0];
+    for (let n = 0; n < 3; n++) { const G = grad(p); if (Eo[v]) G[0] = 0; if (Yo[v]) G[1] = 0; if (Zo[v]) G[2] = 0; const q = F(...p)/(dot(G, G)||1); for (let i = 0; i < 3; i++) p[i] -= q*G[i]; }
+    pts[v] = p; }
+  const last = Eo.map(() => 0);
+  for (let q = 1; q <= caps; q++) { const sx = q === 1 ? 1 : -1, xe = q === 1 ? X1 : X0, dir = new Map();
+    const bd = new Map(); tris.forEach(t => { for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3]; if (Eo[a] === q && Eo[b] === q) bd.set(a, b); } });
+    let s = [...bd.keys()].find(a => ![...bd.values()].includes(a)); const ring = [s]; while (bd.has(s)) ring.push(s = bd.get(s));
+    const m = 14, Ln = 1.0; let row = ring, base = ring.map(v => pts[v]);
+    for (let k = 1; k <= m; k++) { const t = k/m, ph = Math.cos(Math.PI*t/2), sn = Math.sin(Math.PI*t/2);
+      const nr = base.map((p, i) => { const s2 = p[2]**2/(p[1]**2+p[2]**2); pts.push([xe+sx*Ln*sn*(.3+.7*s2), p[1]*ph, p[2]*ph]); Yo.push(Yo[ring[i]]); Zo.push(Zo[ring[i]]); Eo.push(0); last.push(k === m ? q : 0); return pts.length-1; });
+      for (let i = 0; i+1 < row.length; i++) { const a = row[i], b = row[i+1], c = nr[i+1], d = nr[i]; tris.push([b,a,d],[b,d,c]); } row = nr; } }
+  // boundary loop of the quarter -> sides
+  const seen = new Set(), key2 = (a, b) => a*pts.length+b; tris.forEach(t => { for (let e = 0; e < 3; e++) seen.add(key2(t[e], t[(e+1)%3])); });
+  const nxt = new Map(); tris.forEach(t => { for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3]; if (!seen.has(key2(b, a))) nxt.set(a, b); } });
+  const type = (a, b) => last[a] && last[a] === last[b] ? 'e' : Yo[a] && Yo[b] ? 's' : 'h';
+  const loop = [nxt.keys().next().value]; for (let v = nxt.get(loop[0]); v !== loop[0]; v = nxt.get(v)) loop.push(v);
+  const L = loop.length; let s0 = 0; while (type(loop[mod(s0-1, L)], loop[s0]) === type(loop[s0], loop[(s0+1)%L])) s0++;
+  const S = []; for (let i = 0; i < L; i++) { const a = loop[(s0+i)%L], b = loop[(s0+i+1)%L], t = type(a, b); if (!i || S[S.length-1].t !== t) S.push({ t, v: [a] }); S[S.length-1].v.push(b); }
+  const out = []; for (const sy of [1,-1]) for (const sz of [1,-1]) { const D = { gid: pts.map(() => 0), pay: pts.map(p => [p[0], sy*p[1], sz*p[2]]), tris: tris.map(t => [...t]),
+      sides: S.map((s, k) => ({ l: s.t+k+(s.t === 's' ? sz : s.t === 'h' ? sy : sy*sz), d: 1, v: [...s.v] })) }; out.push(sy*sz > 0 ? D : mirror(D)); }
+  return out;
+}
+const cache = new Map(), SEEDS = { o2: [15,4,9,21], o3: [3,4], n3: [10,0,8], n4: [8,3,1], n5: [8,3,0] };
+function model(info, kind) { const { genus: g, orientable: o } = info, k = (o ? 'o' : 'n')+g+(g === 1 && !o ? kind : ''); if (cache.has(k)) return cache.get(k);
+  const pieces = o ? g === 0 ? sphere() : g === 1 ? torus() : chain(g, 0) : g === 1 ? rp2(kind) : g === 2 ? klein() : chain((g-1)>>1, g%2 ? 1 : 2);
+  const G = weld(pieces), ch = o ? g : (g-1)>>1, T = { cx: ch < 1 || !o && g < 3 ? null : o && g === 1 ? [0] : Array.from({ length: ch }, (_, i) => (i-(ch-1)/2)*2.1), R: o && g === 1 ? 1.3 : .86, r: o && g === 1 ? .56 : .4, pos: G.pay, tris: G.tris, n: G.n, discs: [], ready: new Map() }; prepare(T);
+  T.variant = seed => { if (!T.discs[seed]) { const rng = rngOf(seed*977+5); T.discs[seed] = reduce(joinDiscs(pieces.map(copy), rng), rng); } return copy(T.discs[seed]); };
+  cache.set(k, T); return T; }
+function prepare(T) { // adjacency, normals, spatial hash
+  const e = new Map(), F = T.tris.length; T.adj = new Int32Array(F*3).fill(-1);
+  T.tris.forEach((t, f) => { for (let i = 0; i < 3; i++) { const a = t[i], b = t[(i+1)%3], k = Math.min(a,b)*T.n+Math.max(a,b); if (e.has(k)) { const o = e.get(k); T.adj[f*3+i] = o; T.adj[o] = f*3+i; } else e.set(k, f*3+i); } });
+  T.area = 0; T.fn = T.tris.map(([a,b,c]) => { const n = cross(sub(T.pos[b], T.pos[a]), sub(T.pos[c], T.pos[a])), l = Math.hypot(...n); T.area += l/2; return l > 1e-14 ? n.map(x => x/l) : [0,0,1]; });
+  T.X = Float64Array.from(T.pos.flat()); T.I = Int32Array.from(T.tris.flat()); T.N = Float64Array.from(T.fn.flat());
+  T.cell = .2; T.hash = new Map(); const q = x => Math.floor(x/T.cell);
+  T.tris.forEach((t, f) => { const p = t.map(v => T.pos[v]), lo = [0,1,2].map(i => q(Math.min(p[0][i],p[1][i],p[2][i]))), hi = [0,1,2].map(i => q(Math.max(p[0][i],p[1][i],p[2][i])));
+    for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) { const k = (x+99)*40000+(y+99)*200+z+99; if (!T.hash.has(k)) T.hash.set(k, []); T.hash.get(k).push(f); } });
+}
+function closestOnTri(p, a, b, c) { const ab = sub(b,a), ac = sub(c,a), ap = sub(p,a), d1 = dot(ab,ap), d2 = dot(ac,ap); if (d1 <= 0 && d2 <= 0) return a;
+  const bp = sub(p,b), d3 = dot(ab,bp), d4 = dot(ac,bp); if (d3 >= 0 && d4 <= d3) return b; const vc = d1*d4-d3*d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) return lerp(a, b, d1/(d1-d3));
+  const cp = sub(p,c), d5 = dot(ab,cp), d6 = dot(ac,cp); if (d6 >= 0 && d5 <= d6) return c; const vb = d5*d2-d1*d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) return lerp(a, c, d2/(d2-d6));
+  const va = d3*d6-d5*d4; if (va <= 0 && d4-d3 >= 0 && d5-d6 >= 0) return lerp(b, c, (d4-d3)/((d4-d3)+(d5-d6))); const s = 1/(va+vb+vc), v = vb*s, w = vc*s; return a.map((x, i) => x+ab[i]*v+ac[i]*w); }
+function snap(T, p) { const q = p.map(x => Math.floor(x/T.cell)), done = new Set(); let best = 1e9, r = p;
+  for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) for (const f of T.hash.get((q[0]+x+99)*40000+(q[1]+y+99)*200+q[2]+z+99)||[]) { if (done.has(f)) continue; done.add(f);
+    const c = closestOnTri(p, ...T.tris[f].map(v => T.pos[v])), d = dot(sub(c,p), sub(c,p)); if (d < best) { best = d; r = c; } } return r; }
+function walk(T, f, p, d) { // straight line on the triangulated surface; returns [face, point]
+  let [px, py, pz] = p, [dx, dy, dz] = d, left = Math.hypot(dx, dy, dz); if (left < 1e-9) return [f, p];
+  const X = T.X, t = T.I, N = T.N; let n = f*3, k = dx*N[n]+dy*N[n+1]+dz*N[n+2]; dx -= k*N[n]; dy -= k*N[n+1]; dz -= k*N[n+2];
+  left = Math.hypot(dx, dy, dz); if (left < 1e-12) return [f, p]; dx /= left; dy /= left; dz /= left; let from = -1;
+  for (let s = 0; s < 80; s++) { n = f*3; let bt = 1e9, be = -1;
+    for (let e = 0; e < 3; e++) { if (e === from) continue; const a = t[n+e]*3, b = t[n+(e+1)%3]*3, ex = X[b]-X[a], ey = X[b+1]-X[a+1], ez = X[b+2]-X[a+2];
+      const ix = N[n+1]*ez-N[n+2]*ey, iy = N[n+2]*ex-N[n]*ez, iz = N[n]*ey-N[n+1]*ex, den = dx*ix+dy*iy+dz*iz; if (den >= -1e-12) continue;
+      const h = Math.max(0, ((px-X[a])*ix+(py-X[a+1])*iy+(pz-X[a+2])*iz)/-den); if (h < bt) { bt = h; be = e; } }
+    if (be < 0) break; if (bt >= left) { px += dx*left; py += dy*left; pz += dz*left; break; }
+    px += dx*bt; py += dy*bt; pz += dz*bt; left -= bt; const o = T.adj[n+be]; if (o < 0) break;
+    const a = t[n+be]*3, b = t[n+(be+1)%3]*3; let ex = X[b]-X[a], ey = X[b+1]-X[a+1], ez = X[b+2]-X[a+2]; const le = Math.hypot(ex, ey, ez); if (le < 1e-9) break; ex /= le; ey /= le; ez /= le;
+    const al = dx*ex+dy*ey+dz*ez, pe = Math.sqrt(Math.max(0, 1-al*al)), oe = o%3, g = (o-oe)/3, c = t[g*3+(oe+2)%3]*3;
+    let wx = X[c]-X[a], wy = X[c+1]-X[a+1], wz = X[c+2]-X[a+2]; const q = wx*ex+wy*ey+wz*ez; wx -= q*ex; wy -= q*ey; wz -= q*ez; const lw = Math.hypot(wx, wy, wz); if (lw < 1e-9) break;
+    dx = ex*al+wx/lw*pe; dy = ey*al+wy/lw*pe; dz = ez*al+wz/lw*pe; f = g; from = oe; }
+  return [f, [px, py, pz]]; }
+
+/* ---------- user's polygon ---------- */
+const area2 = P => P.reduce((s, p, i) => { const q = P[(i+1)%P.length]; return s+p[0]*q[1]-p[1]*q[0]; }, 0);
+const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length-1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0]) c = !c; return c; };
+const segDist = (p, a, b) => { const dx = b[0]-a[0], dy = b[1]-a[1], t = Math.max(0, Math.min(1, ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1))); return [Math.hypot(p[0]-a[0]-t*dx, p[1]-a[1]-t*dy), t]; };
+function delaunay(P) { // Bowyer-Watson
+  const n = P.length, S = [...P, [-3e3,-3e3], [3e3,-3e3], [0,4.5e3]]; let T = [];
+  const mk = (a, b, c) => { const [ax,ay] = S[a], [bx,by] = S[b], [cx,cy] = S[c], d = 2*((bx-ax)*(cy-ay)-(by-ay)*(cx-ax)), B = (bx-ax)**2+(by-ay)**2, C = (cx-ax)**2+(cy-ay)**2, ux = ((cy-ay)*B-(by-ay)*C)/d, uy = ((bx-ax)*C-(cx-ax)*B)/d; return { t: [a,b,c], x: ax+ux, y: ay+uy, r: ux*ux+uy*uy }; };
+  T.push(mk(n, n+1, n+2));
+  for (let i = 0; i < n; i++) { const [x, y] = P[i], keep = [], E = new Map(); for (const t of T) if ((x-t.x)**2+(y-t.y)**2 < t.r) for (let e = 0; e < 3; e++) { const a = t.t[e], b = t.t[(e+1)%3]; if (E.has(b*9999+a)) E.delete(b*9999+a); else E.set(a*9999+b, [a, b]); } else keep.push(t); for (const [a, b] of E.values()) keep.push(mk(a, b, i)); T = keep; }
+  return T.map(t => t.t).filter(t => t.every(v => v < n)); }
+function meshPolygons(polys, count) {
+  const total = polys.reduce((s, q) => s+area2(q.P)/2, 0); let h = Math.sqrt(total/count*1.15);
+  for (let tr = 0; tr < 3; tr++, h *= .8) { const seg = {}; for (const { P, w } of polys) w.forEach((s, i) => { const q = P[(i+1)%P.length]; seg[s.l] = Math.max(seg[s.l]||4, Math.round(Math.hypot(q[0]-P[i][0], q[1]-P[i][1])/h)); });
+    const out = polys.map(({ P, w }) => meshPolygon(P, w, h, seg)); if (out.every(Boolean)) return out; }
+  const k = Math.max(6, Math.ceil(Math.sqrt(count*2/polys.reduce((s, q) => s+q.P.length-2, 0)))); return polys.map(({ P, w }) => earMesh(P, w, k));
+}
+function meshPolygon(P, w, h, seg) {
+  const n = P.length, rng = rngOf(7), pts = [], bul = [], sides = [];
+  P.forEach((p, i) => { const q = P[(i+1)%n], m = seg[w[i].l], v = []; for (let k = 0; k < m; k++) { v.push(pts.length); const t = k/m, b = 2e-2*t*(1-t), x = lerp(p, q, t); pts.push(x); bul.push([x[0]+(q[1]-p[1])*b, x[1]-(q[0]-p[0])*b]); } sides.push({ l: w[i].l, d: w[i].d, v }); });
+  const nb = pts.length; sides.forEach((s, i) => s.v.push(sides[(i+1)%n].v[0]));
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]); let row = 0;
+  for (let y = Math.min(...ys); y < Math.max(...ys); y += h*.866, row++) for (let x = Math.min(...xs)+(row%2)*h/2; x < Math.max(...xs); x += h) { const p = [x+(rng()-.5)*.12*h, y+(rng()-.5)*.12*h]; if (inside(P, ...p) && P.every((a, i) => segDist(p, a, P[(i+1)%n])[0] > .6*h)) { pts.push(p); bul.push([...p]); } }
+  for (const p of bul) { p[0] += (rng()-.5)*4e-6; p[1] += (rng()-.5)*4e-6; } // regular polygons have all corners on one circle; break the tie
+  const ring = bul.slice(0, nb), tris = delaunay(bul).filter(t => inside(ring, (bul[t[0]][0]+bul[t[1]][0]+bul[t[2]][0])/3, (bul[t[0]][1]+bul[t[1]][1]+bul[t[2]][1])/3)).map(([a,b,c]) => area2([bul[a],bul[b],bul[c]]) > 0 ? [a,b,c] : [a,c,b]);
+  const E = new Map(); tris.forEach(t => { for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3], k = Math.min(a,b)*9999+Math.max(a,b); E.set(k, (E.get(k)||0)+1); } });
+  if (pts.length-E.size+tris.length !== 1) return null; for (let i = 0; i < nb; i++) { const j = (i+1)%nb; if (E.get(Math.min(i,j)*9999+Math.max(i,j)) !== 1) return null; }
+  return { pay: pts, gid: pts.map(() => 0), tris, sides };
+}
+function earMesh(P, w, k) { const id = P.map((_, i) => i), ears = [];
+  while (id.length > 3) { let best = -1, q = -1e9; for (let i = 0; i < id.length; i++) { const [a,b,c] = [id[mod(i-1, id.length)], id[i], id[(i+1)%id.length]], A = area2([P[a],P[b],P[c]]); if (A <= 1e-12 || id.some(v => v !== a && v !== b && v !== c && inside([P[a],P[b],P[c]], ...P[v]))) continue; const e = [[a,b],[b,c],[c,a]].map(([x,y]) => Math.hypot(P[x][0]-P[y][0], P[x][1]-P[y][1])), s = A/(Math.max(...e)**2); if (s > q) { q = s; best = i; } } if (best < 0) throw Error('polygon'); ears.push([id[mod(best-1, id.length)], id[best], id[(best+1)%id.length]]); id.splice(best, 1); }
+  ears.push([...id]); const m = new Map(), pts = [], tris = []; const at = c => { const K = c.filter(x => x[1]).sort((a, b) => a[0]-b[0]).join('|'); if (!m.has(K)) { m.set(K, pts.length); pts.push([0,1].map(i => c.reduce((s, [v, x]) => s+P[v][i]*x/k, 0))); } return m.get(K); };
+  for (const [a,b,c] of ears) { const v = (i, j) => at([[a,k-i-j],[b,i],[c,j]]); for (let i = 0; i < k; i++) for (let j = 0; i+j < k; j++) { tris.push([v(i,j), v(i+1,j), v(i,j+1)]); if (i+j < k-1) tris.push([v(i+1,j), v(i+1,j+1), v(i,j+1)]); } }
+  return { pay: pts, gid: pts.map(() => 0), tris, sides: w.map((s, i) => ({ l: s.l, d: s.d, v: Array.from({ length: k+1 }, (_, q) => at([[i,k-q],[(i+1)%P.length,q]])) })) }; }
+
+/* A region with holes, cut into simple polygons. outer and holes: { P, w } with positive area; hole edges are walked
+   backwards, since the region lies on their other side. The cuts get labels of their own, so gluing undoes them. */
+function pieces(outer, holes, tag) { if (!holes.length) return [outer]; const pts = [], lab = new Map(), ring = (q, rev) => { const o = pts.length, n = q.P.length; pts.push(...q.P); for (let i = 0; i < n; i++) { const a = o+i, b = o+(i+1)%n; lab.set(rev ? b+'_'+a : a+'_'+b, { l: q.w[i].l, d: rev ? -q.w[i].d : q.w[i].d }); } const r = q.P.map((_, i) => o+i); return rev ? r.reverse() : r; };
+  let loop = ring(outer); let rest = holes.map(h => ring(h, true)); const o3 = (a, b, c) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]), same = (a, b) => pts[a][0] === pts[b][0] && pts[a][1] === pts[b][1];
+  while (rest.length) { const all = [loop, ...rest], cand = []; rest.forEach((h, k) => h.forEach((v, j) => loop.forEach((u, i) => cand.push([Math.hypot(pts[u][0]-pts[v][0], pts[u][1]-pts[v][1]), k, j, i])))); cand.sort((a, b) => a[0]-b[0]);
+    const ok = cand.find(([, k, j, i]) => { const u = loop[i], v = rest[k][j], A = pts[u], B = pts[v], n = loop.length, p = pts[loop[mod(i-1, n)]], q = pts[loop[(i+1)%n]], cone = p[0] === q[0] && p[1] === q[1] ? true : o3(p, A, q) >= 0 ? o3(p, A, B) > 0 && o3(A, q, B) > 0 : !(o3(p, A, B) <= 0 && o3(A, q, B) <= 0); if (!cone) return false; return all.every(L => L.every((x, e) => { const y = L[(e+1)%L.length]; if (x === u || y === u || x === v || y === v) return !(x !== u && x !== v && segDist(pts[x], A, B)[0] < 1e-9) ; const C = pts[x], D = pts[y]; return !(o3(A,B,C)*o3(A,B,D) <= 0 && o3(C,D,A)*o3(C,D,B) <= 0); })); });
+    if (!ok) throw Error('hole'); const [, k, j, i] = ok, h = rest[k]; loop = [...loop.slice(0, i+1), ...h.slice(j), ...h.slice(0, j+1), ...loop.slice(i)]; rest.splice(k, 1); }
+  const L = [...loop], tris = []; while (L.length > 3) { const n = L.length; let best = -1, bq = -1; for (let i = 0; i < n; i++) { const a = L[mod(i-1, n)], b = L[i], c = L[(i+1)%n], A = o3(pts[a], pts[b], pts[c]); if (A <= 1e-12) continue; if (L.some(v => !same(v, a) && !same(v, b) && !same(v, c) && o3(pts[a], pts[b], pts[v]) >= -1e-12 && o3(pts[b], pts[c], pts[v]) >= -1e-12 && o3(pts[c], pts[a], pts[v]) >= -1e-12)) continue; const q = A/Math.max(Math.hypot(pts[a][0]-pts[b][0], pts[a][1]-pts[b][1]), Math.hypot(pts[c][0]-pts[b][0], pts[c][1]-pts[b][1]), Math.hypot(pts[a][0]-pts[c][0], pts[a][1]-pts[c][1]))**2; if (q > bq) { bq = q; best = i; } } if (best < 0) throw Error('hole ears'); tris.push([L[mod(best-1, n)], L[best], L[(best+1)%n]]); L.splice(best, 1); } tris.push(L);
+  for (let go = true; go;) { go = false; let b = null; for (let i = 0; i < tris.length; i++) for (let j = i+1; j < tris.length; j++) { const A = tris[i], B = tris[j], c = A.filter(v => B.includes(v)); if (c.length !== 2) continue; const e = A.findIndex((v, k) => { const u = A[(k+1)%A.length]; if (!(c.includes(v) && c.includes(u)) || lab.has(v+'_'+u)) return false; const f = B.indexOf(u); return B[(f+1)%B.length] === v; }); if (e < 0) continue; const l = -Math.hypot(pts[A[e]][0]-pts[A[(e+1)%A.length]][0], pts[A[e]][1]-pts[A[(e+1)%A.length]][1]); if (!b || l < b.l) b = { l, i, j, e }; }
+    if (b) { const A = tris[b.i], B = tris[b.j], u = A[(b.e+1)%A.length], f = B.indexOf(A[b.e]), R = [...A.slice(b.e+1), ...A.slice(0, b.e+1)]; for (let k = 1; k < B.length-1; k++) R.push(B[(f+k)%B.length]); tris.splice(b.j, 1); tris[b.i] = R; go = true; } }
+  return tris.map(T => ({ P: T.map(v => pts[v]), w: T.map((a, i) => { const b = T[(i+1)%T.length]; return lab.get(a+'_'+b)||{ l: 'cut'+tag+Math.min(a, b)+'_'+Math.max(a, b), d: a < b ? 1 : -1 }; }) })); }
+
+/* ---------- overlay + relaxation ---------- */
+function locator(xy, tris, g = 60) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of xy) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+  const sx = g/(x1-x0+1e-9), sy = g/(y1-y0+1e-9), C = Array.from({ length: g*g }, () => []), cl = v => Math.max(0, Math.min(g-1, Math.floor(v)));
+  tris.forEach((t, f) => { const X = [0,1,2].map(i => (xy[t[i]][0]-x0)*sx), Y = [0,1,2].map(i => (xy[t[i]][1]-y0)*sy); for (let i = cl(Math.min(...X)-1e-6); i <= cl(Math.max(...X)+1e-6); i++) for (let j = cl(Math.min(...Y)-1e-6); j <= cl(Math.max(...Y)+1e-6); j++) C[i*g+j].push(f); });
+  return p => { const ci = cl((p[0]-x0)*sx), cj = cl((p[1]-y0)*sy); let best = null, bv = -1e9;
+    for (let rad = 0; rad < g && (!best || (rad < 2 && bv < -1e-6)); rad++) for (let i = Math.max(0, ci-rad); i <= Math.min(g-1, ci+rad); i++) for (let j = Math.max(0, cj-rad); j <= Math.min(g-1, cj+rad); j++) { if (Math.max(Math.abs(i-ci), Math.abs(j-cj)) !== rad) continue;
+      for (const f of C[i*g+j]) { const [a,b,c] = tris[f], A = xy[a], B = xy[b], D = xy[c], d = (B[0]-A[0])*(D[1]-A[1])-(B[1]-A[1])*(D[0]-A[0]); if (Math.abs(d) < 1e-18) continue;
+        const v = ((p[0]-A[0])*(D[1]-A[1])-(p[1]-A[1])*(D[0]-A[0]))/d, w = ((B[0]-A[0])*(p[1]-A[1])-(B[1]-A[1])*(p[0]-A[0]))/d, u = 1-v-w, m = Math.min(u, v, w); if (m > bv) { bv = m; best = [f, u, v, w]; if (m >= 0) return best; } } }
+    if (best) { let q = best.slice(1).map(x => Math.max(0, x)), s = q[0]+q[1]+q[2]; best = [best[0], ...q.map(x => x/s)]; } return best; }; }
+function alignments(w1, w2) { const n = w1.length, out = []; for (let r = 0; r < n; r++) { const m = {}, u = {}; let ok = true; for (let i = 0; i < n && ok; i++) { const a = w1[i], b = w2[(i+r)%n], s = a.d*b.d; if (m[a.l] ? m[a.l][0] !== b.l || m[a.l][1] !== s : u[b.l]) ok = false; m[a.l] = [b.l, s]; u[b.l] = 1; } if (ok) out.push(r); } return out; }
+// Lay the user's disc m over the model disc R.t (rotated by r sides), refining wherever the image is long.
+function overlay(m, R, r, M, cap, fine = .42) {
+  const n = m.sides.length, a = 2*Math.PI*r/n, c = Math.cos(a), s = Math.sin(a), tt = R.t;
+  const put = ([x, y]) => { const [f, u, v, z] = R.loc([x*c-y*s, x*s+y*c]), tr = tt.tris[f], A = tt.pay[tr[0]], B = tt.pay[tr[1]], C = tt.pay[tr[2]]; return [tr[3], [0,1,2].map(k => u*A[k]+v*B[k]+z*C[k])]; };
+  const D = { gid: [...m.gid], pay: [...m.pay], xy: [...m.xy], tris: m.tris, sides: m.sides.map(q => ({ ...q })) }, S = D.xy.map(put), d3 = (p, q) => Math.hypot(p[0]-q[0], p[1]-q[1], p[2]-q[2]);
+  for (let round = 0; round < 7; round++) { if (D.gid.length > cap) return null; const pair = new Map(), at = {}, K = (u, v) => u < v ? u+'_'+v : v+'_'+u, memo = new Map();
+    D.sides.forEach(q => { const v = q.d > 0 ? q.v : [...q.v].reverse(); if (at[q.l]) for (let i = 1; i < v.length; i++) { const x = K(v[i-1], v[i]), y = K(at[q.l][i-1], at[q.l][i]); pair.set(x, y); pair.set(y, x); } else at[q.l] = v; });
+    const long = (u, v) => { const k = K(u, v); if (memo.has(k)) return memo.get(k); const q = put(lerp(D.xy[u], D.xy[v], .5)), l = d3(S[u][1], q[1])+d3(q[1], S[v][1]) > fine; memo.set(k, l); return l; };
+    const N0 = D.gid.length, ends = [], mids = new Map();
+    const made = splitEdges(D, (u, v) => { let l = long(u, v); const p = pair.get(K(u, v)); if (p) { const [x, y] = p.split('_').map(Number); l = long(x, y) || l; } if (l) ends.push(K(u, v)); return l ? .5 : 0; });
+    if (!made.length) break; made.forEach((v, i) => mids.set(ends[i], v)); for (const v of made) S.push(put(D.xy[v]));
+    D.sides.forEach(q => { const o = [q.v[0]]; for (let i = 1; i < q.v.length; i++) { const x = mids.get(K(q.v[i-1], q.v[i])); if (x !== undefined) o.push(x); o.push(q.v[i]); } q.v = o; }); }
+  const parent = D.tris.map(t => t[3]), G = weld([D]), X = Array(G.n), chart = D.tris.map((t, f) => { const gs = M.tris[parent[f]], ds = M.dtris[parent[f]]; return [0,1,2].map(k => { let x = 0, y = 0; const p = D.pay[t[k]]; for (const g in p) { const i = gs.indexOf(+g); if (i >= 0) { x += p[g]*M.xy[ds[i]][0]; y += p[g]*M.xy[ds[i]][1]; } } return [x, y]; }); });
+  D.gid.forEach((g, i) => X[g] = X[g] || S[i]);
+  const kids = M.dtris.map(() => []); parent.forEach((p, f) => kids[p].push(f));
+  return { n: G.n, F: G.tris.length, I: Int32Array.from(G.tris.flat()), chart, kids, S: X, unit: M.unit, ...weights(chart, M.unit) };
+}
+function energy(Q) { let e = 0; for (let f = 0; f < Q.F; f++) for (let k = 0; k < 3; k++) { const p = Q.S[Q.I[f*3+k]][1], q = Q.S[Q.I[f*3+(k+1)%3]][1]; e += Q.cot[f*3+k]*((p[0]-q[0])**2+(p[1]-q[1])**2+(p[2]-q[2])**2); } return e; }
+function relax(T, Q, its) {
+  const N = Q.n, F = Q.F, S = Q.S, tr = Q.I, X = new Float64Array(N*3), m = new Float64Array(N*4), l = new Float64Array(N*4), vel = new Float64Array(N*3), d = [0,0,0], ee = [0,0,0];
+  for (let v = 0; v < N; v++) X.set(S[v][1], v*3);
+  for (let it = 0; it < its; it++) { m.fill(0); l.fill(0);
+    for (let f = 0; f < F; f++) { const a = tr[f*3]*3, b = tr[f*3+1]*3, c = tr[f*3+2]*3, ux = X[b]-X[a], uy = X[b+1]-X[a+1], uz = X[b+2]-X[a+2], vx = X[c]-X[a], vy = X[c+1]-X[a+1], vz = X[c+2]-X[a+2];
+      const ar = Math.hypot(uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx)/Q.rest[f]; let st = 1e-6;
+      for (let q = 0; q < 3; q++) { const v = tr[f*3+q]*3, u = tr[f*3+(q+1)%3]*3; st += Q.cot[f*3+q]*((X[u]-X[v])**2+(X[u+1]-X[v+1])**2+(X[u+2]-X[v+2])**2); } st = Math.sqrt(st/Q.rest[f]);
+      for (let q = 0; q < 3; q++) { const v = tr[f*3+q], u = tr[f*3+(q+1)%3], w = Q.cot[f*3+q]*st; for (let i = 0; i < 3; i++) { m[v*4+i] += ar*(X[a+i]+X[b+i]+X[c+i])/3; l[v*4+i] += w*X[u*3+i]; l[u*4+i] += w*X[v*3+i]; } m[v*4+3] += ar; l[v*4+3] += w; l[u*4+3] += w; } }
+    const k = .6, mo = it < its-25 ? .8 : .3;
+    for (let v = 0; v < N; v++) { const A = m[v*4+3], B = l[v*4+3]; let L = 0;
+      for (let i = 0; i < 3; i++) { const x = X[v*3+i], n = (A ? (1-k)*(m[v*4+i]/A-x) : 0)+k*(l[v*4+i]/B-x); d[i] = n+mo*vel[v*3+i]; L += d[i]*d[i]; }
+      L = Math.sqrt(L); const q = L > .15 ? .15/L : 1; for (let i = 0; i < 3; i++) d[i] *= q;
+      const p = S[v][1], r = S[v] = walk(T, S[v][0], p, d); for (let i = 0; i < 3; i++) { vel[v*3+i] = r[1][i]-p[i]; X[v*3+i] = r[1][i]; } } }
+}
+const quality = (T, Q) => { let s = 0; for (let f = 0; f < Q.F; f++) { const [A, B, C] = [0,1,2].map(k => Q.S[Q.I[f*3+k]][1]); s += Math.hypot(...cross(sub(B, A), sub(C, A)))/2; } return s/T.area; };
+function settle(T, Q, its, max = .34) { // relax in short bursts, splitting edges before they can stretch across a hole
+  for (let i = 0; i < its; i += 10) { refineClosed(T, Q, max, 1); relax(T, Q, 10); } }
+function refineClosed(T, Q, max, rounds = 3) { // split long edges after relaxing, staying on the right sheet
+  for (let r = 0; r < rounds; r++) { const mid = new Map(), K = (a, b) => a < b ? a*Q.n+b : b*Q.n+a, S = Q.S, n0 = Q.n; let n = Q.n;
+    for (let f = 0; f < Q.F; f++) for (let e = 0; e < 3; e++) { const a = Q.I[f*3+e], b = Q.I[f*3+(e+1)%3], k = K(a, b); if (mid.has(k)) continue; const p = S[a][1], q = S[b][1]; if (Math.hypot(p[0]-q[0], p[1]-q[1], p[2]-q[2]) > max) { S[n] = walk(T, S[a][0], p, p.map((x, i) => (q[i]-x)/2)); mid.set(k, n++); } }
+    if (!mid.size) return; const I = [], chart = [], par = [], kids = Q.kids.map(() => []), rest = [], cot = [], who = []; Q.kids.forEach((ks, p) => ks.forEach(k => who[k] = p));
+    for (let f = 0; f < Q.F; f++) { const t = [Q.I[f*3], Q.I[f*3+1], Q.I[f*3+2]], c = Q.chart[f], m = [0,1,2].map(e => mid.get(K(t[e], t[(e+1)%3]))), mc = [0,1,2].map(e => lerp(c[e], c[(e+1)%3], .5)), cnt = m.filter(x => x !== undefined).length, out = [], V = e => [t[e%3], c[e%3]], W = e => [m[e%3], mc[e%3]];
+      if (!cnt) out.push([V(0),V(1),V(2)]); else if (cnt === 3) out.push([V(0),W(0),W(2)],[W(0),V(1),W(1)],[W(2),W(1),V(2)],[W(0),W(1),W(2)]);
+      else { let e = 0; while (cnt === 1 ? m[e] === undefined : m[(e+1)%3] !== undefined) e++; if (cnt === 1) out.push([V(e),W(e),V(e+2)],[W(e),V(e+1),V(e+2)]); else out.push([V(e),W(e),W(e+2)],[W(e),V(e+1),V(e+2)],[W(e),V(e+2),W(e+2)]); }
+      for (const o of out) { kids[who[f]].push(chart.length); const p = o.map(x => x[1]); chart.push(p); I.push(...o.map(x => x[0])); } }
+    Object.assign(Q, { n, F: chart.length, I: Int32Array.from(I), chart, kids }, weights(chart, Q.unit)); if (n > 60000) return; }
+}
+function weights(chart, unit) { const F = chart.length, rest = new Float64Array(F), cot = new Float64Array(F*3);
+  chart.forEach((p, f) => { const A = Math.abs(area2(p)); rest[f] = Math.max(A/unit, .001); for (let e = 0; e < 3; e++) { const o = p[(e+2)%3], u = p[e], v = p[(e+1)%3]; cot[f*3+e] = Math.min(6, Math.max(.06, ((u[0]-o[0])*(v[0]-o[0])+(u[1]-o[1])*(v[1]-o[1]))/(A+1e-9))); } }); return { rest, cot }; }
+
+/* Lengths. shape(): thicken or thin each handle so its two circumferences match the polygon's own lengths. */
+function shape(T, Q) { if (!T.cx) return p => p; const { cx, R, r } = T, n = cx.length, acc = cx.map(() => [0, 0, 0]);
+  for (let f = 0; f < Q.F; f++) { const [A, B, C] = [0,1,2].map(k => Q.S[Q.I[f*3+k]][1]), m = [0,1,2].map(i => (A[i]+B[i]+C[i])/3); let h = 0; cx.forEach((c, i) => { if (Math.abs(m[0]-c) < Math.abs(m[0]-cx[h])) h = i; }); if (Math.abs(m[0]-cx[h]) > R+r) continue;
+    const u = sub(B, A), v = sub(C, A), uu = dot(u,u), uv = dot(u,v), vv = dot(v,v), D = uu*vv-uv*uv; if (D < 1e-14) continue; const ar = Math.sqrt(D), c = Q.chart[f], th = Math.atan2(m[1], m[0]-cx[h]), n3 = cross(u, v), lt = [-Math.sin(th), Math.cos(th), 0], tb = cross(n3, lt), l = Math.hypot(...tb)||1;
+    const len = d => { const a = dot(d,u), b = dot(d,v), p = (a*vv-b*uv)/D, q = (b*uu-a*uv)/D; return Math.hypot(p*(c[1][0]-c[0][0])+q*(c[2][0]-c[0][0]), p*(c[1][1]-c[0][1])+q*(c[2][1]-c[0][1])); };
+    acc[h][0] += ar*Math.min(9, len(tb.map(x => x/l))); acc[h][1] += ar*Math.min(9, len(lt)); acc[h][2] += ar; }
+  const rr = acc.map(a => r*a[0]/a[2]), RR = acc.map((a, i) => { const x = R*a[1]/a[2], q = Math.min(7, Math.max(1.5, x/rr[i])); return rr[i]*q; }), sc = 1/(RR.reduce((s, x) => s+x, 0)/n); rr.forEach((_, i) => { rr[i] *= sc; RR[i] *= sc; });
+  const X = [0]; for (let i = 1; i < n; i++) X.push(X[i-1]+RR[i-1]+RR[i]+(cx[1]-cx[0]-2*R)*(rr[i-1]+rr[i])/2/r); const mid = (X[0]-RR[0]-rr[0]+X[n-1]+RR[n-1]+rr[n-1])/2;
+  return p => { const one = i => { const x = p[0]-cx[i], l = Math.hypot(x, p[1])||1, a = x/l, b = p[1]/l, k = rr[i]/r; return [X[i]-mid+RR[i]*a+(x-R*a)*k, RR[i]*b+(p[1]-R*b)*k, p[2]*k]; };
+    let i = 0; while (i < n-2 && p[0] > cx[i+1]) i++; if (n === 1) return one(0); const t = Math.max(0, Math.min(1, ((p[0]-cx[i])/(cx[i+1]-cx[i])-.3)/.4)), w = t*t*(3-2*t), a = one(i), b = one(i+1); return a.map((x, k) => x+(b[k]-x)*w); }; }
+/* A torus glued by translations is flat, so it has an exact picture: the plane modulo a lattice, wrapped on the torus
+   whose tube is the shortest loop, evenly spaced both ways round. */
+function flatTorus(polys) {
+  const at = {}; polys.forEach((q, k) => q.w.forEach((s, i) => (at[s.l] = at[s.l]||[]).push({ k, d: s.d, a: q.P[i], b: q.P[(i+1)%q.P.length] }))); const pr = Object.values(at), off = [[0, 0]], area = polys.reduce((s, q) => s+area2(q.P)/2, 0), tol = Math.sqrt(area)*1e-4;
+  if (pr.some(([e, f]) => e.d === f.d || Math.hypot(e.a[0]-f.b[0]-e.b[0]+f.a[0], e.a[1]-f.b[1]-e.b[1]+f.a[1]) > tol)) return null;
+  for (let go = true; go;) { go = false; for (const [e, f] of pr) for (const [x, y] of [[e, f], [f, e]]) if (off[x.k] && !off[y.k]) { off[y.k] = [0,1].map(i => off[x.k][i]+x.a[i]-y.b[i]); go = true; } }
+  const per = pr.map(([e, f]) => [0,1].map(i => off[e.k][i]+e.a[i]-off[f.k][i]-f.b[i])), L = v => Math.hypot(...v), cr = (a, b) => a[0]*b[1]-a[1]*b[0]; let g = per.filter(v => L(v) > tol*3);
+  for (let it = 0; it < 200; it++) { g.sort((a, b) => L(a)-L(b)-1e-3*tol/1e-4*(Math.abs(a[1])-Math.abs(b[1]))/(L(a)||1)); const u = g[0], j = g.findIndex(v => Math.abs(cr(u, v)) > tol*L(u)); if (j < 0) return null; const v = g[j], D = cr(u, v); let ch = false;
+    g = g.map((x, i) => { if (i === 0) return x; let y; if (i === j) { const k = Math.round((x[0]*u[0]+x[1]*u[1])/(L(u)**2)*(1-1e-9)); if (k) ch = true; y = [x[0]-k*u[0], x[1]-k*u[1]]; } else { const a = Math.round(cr(x, v)/D), b = Math.round(cr(u, x)/D); if (a || b) ch = true; y = [x[0]-a*u[0]-b*v[0], x[1]-a*u[1]-b*v[1]]; } return y; }).filter(v => L(v) > tol*3); if (!ch && g.length === 2) break; }
+  let [A, B] = g; if (!B || Math.abs(Math.abs(cr(A, B))/area-1) > .01) return null; if (A[1] > tol || Math.abs(A[1]) <= tol && A[0] < 0) A = A.map(x => -x); if (cr(B, A) > 0) B = B.map(x => -x);
+  // Tube circumference : ring circumference follows the two loop lengths (a square needs a slightly wider ring to leave a hole).
+  const ratio = area/L(A)**2, R = 1.45, r = R/Math.sqrt(ratio*ratio+1.9), P0 = polys[0].P, c = [0,1].map(i => P0.reduce((s, p) => s+p[i], 0)/P0.length), D = cr(B, A);
+  const surf = (s, t) => { const u = 2*Math.PI*s-Math.PI/2, ph = 2*Math.PI*t+.72, w = R+r*Math.cos(ph); return { p: [w*Math.cos(u), w*Math.sin(u), r*Math.sin(ph)], n: [Math.cos(ph)*Math.cos(u), Math.cos(ph)*Math.sin(u), Math.sin(ph)] }; };
+  return { ratio, map: (k, x, y) => { const p = [x+off[k][0]-c[0], y+off[k][1]-c[1]]; return surf(cr(p, A)/D, cr(B, p)/D).p; }, surf, m: 128, n: 64 };
+}
+
+/* Direct marking (orientable, genus >= 2), no searching. On a Delaunay triangulation of the flat surface take short
+   loops a_i (round the tubes), short dual loops b_i (through the holes), and short arcs c_i joining handle to handle.
+   Cutting along them opens the surface into one disc. The model surface is cut the same way, and the discs overlay. */
+function closedMesh(tris, pay, len) { // oriented, simplicial, with edges that can be split
+  const C = { n: pay.length, pay: [...pay], T: tris.map(t => [...t]), len };
+  C.index = () => { C.E = new Map(); C.nb = Array.from({ length: C.n }, () => []); C.T.forEach((t, f) => { for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3], k = a*1e5+b; if (C.E.has(k)) throw Error('orient'); C.E.set(k, f); } }); for (const k of C.E.keys()) { const a = Math.floor(k/1e5), b = k%1e5; if (!C.E.has(b*1e5+a)) throw Error('closed'); C.nb[a].push(b); } };
+  { const m = new Map(); C.T.forEach((t, f) => { for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3], k = Math.min(a,b)*1e5+Math.max(a,b); if (!m.has(k)) m.set(k, []); m.get(k).push([f, a < b]); } }); const sg = Array(C.T.length).fill(0); sg[0] = 1; const st = [0]; while (st.length) { const f = st.pop(), t = C.T[f]; for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3], p = m.get(Math.min(a,b)*1e5+Math.max(a,b)); if (p.length !== 2) throw Error('double edge'); const me = p[0][0] === f ? p[0] : p[1], o = me === p[0] ? p[1] : p[0], w = me[1] !== o[1] ? sg[f] : -sg[f]; if (!sg[o[0]]) { sg[o[0]] = w; st.push(o[0]); } else if (sg[o[0]] !== w) throw Error('orient'); } } C.T.forEach((t, f) => { if (sg[f] < 0) [t[1], t[2]] = [t[2], t[1]]; }); }
+  C.index();
+  C.split = want => { const mid = new Map(), K = (a, b) => a < b ? a*1e5+b : b*1e5+a; for (const k of C.E.keys()) { const a = Math.floor(k/1e5), b = k%1e5; if (a < b && want(a, b)) { mid.set(k, C.n++); C.pay.push(mix(C.pay[a], C.pay[b], .5)); } } if (!mid.size) return; const out = [];
+    for (const t of C.T) { const m = [0,1,2].map(e => mid.get(K(t[e], t[(e+1)%3]))), c = m.filter(x => x !== undefined).length, p = t[3]; if (!c) { out.push(t); continue; } if (c === 3) { out.push([t[0],m[0],m[2],p],[m[0],t[1],m[1],p],[m[2],m[1],t[2],p],[m[0],m[1],m[2],p]); continue; } let e = 0; while (c === 1 ? m[e] === undefined : m[(e+1)%3] !== undefined) e++; const x = t[e], y = t[(e+1)%3], z = t[(e+2)%3]; if (c === 1) out.push([x,m[e],z,p],[m[e],y,z,p]); else out.push([x,m[e],m[(e+2)%3],p],[m[e],y,z,p],[m[e],z,m[(e+2)%3],p]); }
+    C.T = out; C.index(); };
+  C.ring = v => { const o = [], s = C.nb[v][0]; let u = s; do { o.push(u); const t = C.T[C.E.get(v*1e5+u)]; u = t[(t.indexOf(v)+2)%3]; } while (u !== s && o.length < 999); return o; }; // neighbours in counter-clockwise order
+  C.homology = () => { // mod-2 class of every edge, from a tree and a co-tree
+    const tree = new Set(), seen = new Uint8Array(C.n), K = (a, b) => a < b ? a*1e5+b : b*1e5+a; seen[0] = 1; for (let q = [0], i = 0; i < q.length; i++) for (const u of C.nb[q[i]]) if (!seen[u]) { seen[u] = 1; tree.add(K(q[i], u)); q.push(u); }
+    const par = Array(C.T.length).fill(null), fs = new Uint8Array(C.T.length), co = new Set(); fs[0] = 1; for (let q = [0], i = 0; i < q.length; i++) { const t = C.T[q[i]]; for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3], k = K(a, b); if (tree.has(k)) continue; const f = C.E.get(b*1e5+a); if (!fs[f]) { fs[f] = 1; par[f] = [q[i], k]; co.add(k); q.push(f); } } }
+    C.w = new Map(); let bit = 1; for (const k of C.E.keys()) { const a = Math.floor(k/1e5), b = k%1e5; if (a > b || tree.has(k) || co.has(k)) continue; const hit = x => C.w.set(x, (C.w.get(x)||0)^bit); hit(k); for (let f of [C.E.get(k), C.E.get(b*1e5+a)]) while (par[f]) { hit(par[f][1]); f = par[f][0]; } bit <<= 1; } C.cls = (a, b) => C.w.get(K(a, b))||0; };
+  return C; }
+function dijkstra(C, src, ok, stop) { // src: [[vertex, cost, from]]
+  const D = new Float64Array(C.n).fill(1e9), P = new Int32Array(C.n).fill(-1), done = new Uint8Array(C.n), order = [], H = []; const up = (d, v) => { let i = H.push([d, v])-1; while (i) { const p = i-1>>1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } }, pop = () => { const r = H[0], l = H.pop(); if (H.length) { H[0] = l; let i = 0; for (;;) { let c = 2*i+1; if (c >= H.length) break; if (c+1 < H.length && H[c+1][0] < H[c][0]) c++; if (H[c][0] >= H[i][0]) break; [H[c], H[i]] = [H[i], H[c]]; i = c; } } return r; };
+  for (const [v, c, f] of src) if (c < D[v]) { D[v] = c; P[v] = f; up(c, v); } while (H.length) { const [d, v] = pop(); if (done[v]) continue; done[v] = 1; order.push(v); if (stop && d > stop) break; for (const u of C.nb[v]) if (!done[u] && ok(u)) { const x = d+C.len(C, v, u); if (x < D[u]) { D[u] = x; P[u] = v; up(x, u); } } }
+  return { D, P, order }; }
+function marking(C, g, guide, onlyA) { // guide (model only): where handle i lives
+  C.homology(); const used = new Set(), span = [], H = [], L = p => p.reduce((s, v, i) => i ? s+C.len(C, p[i-1], v) : 0, 0), take = p => p.forEach(v => used.add(v)), tidy = () => { C.split((a, b) => used.has(a) && used.has(b) && !on.has(a < b ? a*1e5+b : b*1e5+a)); }, on = new Set(), mark = p => { for (let i = 1; i < p.length; i++) on.add(Math.min(p[i-1], p[i])*1e5+Math.max(p[i-1], p[i])); };
+  const indep = c => { for (const b of span) c = Math.min(c, c^b); return c; };
+  const loopAt = (v, ok, cap) => { const { D, P, order } = dijkstra(C, [[v, 0, -1]], ok, cap/2), W = new Int32Array(C.n), at = new Uint8Array(C.n); for (const u of order) { at[u] = 1; if (P[u] >= 0) W[u] = W[P[u]]^C.cls(P[u], u); } let b = cap, e = null; for (const x of order) for (const y of C.nb[x]) if (x < y && at[y] && P[x] !== y && P[y] !== x) { const l = D[x]+D[y]+C.len(C, x, y); if (l < b && indep(W[x]^W[y]^C.cls(x, y))) { b = l; e = [x, y]; } } if (!e) return null; const t = u => { const p = []; while (u >= 0) { p.push(u); u = P[u]; } return p; }; let p = t(e[0]).reverse(), q = t(e[1]).reverse(); let i = 0; while (p[i+1] !== undefined && p[i+1] === q[i+1]) i++; p = p.slice(i); q = q.slice(i); return { l: b, p: [...p, ...q.reverse()] }; };
+  const klass = p => p.reduce((s, v, i) => i ? s^C.cls(p[i-1], v) : 0, 0);
+  for (let i = 0; i < g; i++) { let best = null, cap = 1e8; const base = guide ? [guide.v(C, i)] : null, step = Math.max(1, Math.floor(C.n/140)); for (let k = 0; k < (base ? 1 : C.n); k += base ? 1 : step) { const v = base ? base[k] : k; if (used.has(v)) continue; const r = loopAt(v, u => !used.has(u) && (!guide || guide.a(C.pay[u], i)), cap); if (r) { best = r; cap = r.l; } } if (!best) throw Error('no loop');
+    const c = indep(klass(best.p)); span.push(c); span.sort((a, b) => b-a); H.push({ a: best.p }); take(best.p); mark(best.p); tidy(); C.homologyKeep; C.homology(); span.length = 0; const add = []; for (const h of H) { const k = indep(klass(h.a)); span.push(k); span.sort((x, y) => y-x); } }
+  const sectors = (v, marks) => { const r = C.ring(v), pos = marks.map(m => r.indexOf(m)), n = r.length; return (i, j) => { const o = []; for (let k = (pos[i]+1)%n; k !== pos[j]; k = (k+1)%n) o.push(r[k]); return o; }; };
+  if (C.phase) C.phase();
+  if (onlyA) return { H, used, take, mark, tidy, sectors };
+  for (let i = 0; i < g; i++) { const a = H[i].a.slice(0, -1), n = a.length; let best = null; const cand = guide ? [a.indexOf(guide.v0[i])].filter(k => k >= 0) : a.map((_, k) => k).filter(k => k%Math.max(1, Math.floor(n/12)) === 0);
+    for (const k of cand) { const v = a[k], s = sectors(v, [a[(k+1)%n], a[mod(k-1, n)]]), lf = s(0, 1).filter(u => !used.has(u)), rt = new Set(s(1, 0).filter(u => !used.has(u))); const { D, P } = dijkstra(C, lf.map(u => [u, C.len(C, v, u), v]), u => !used.has(u) && (!guide || guide.b(C.pay[u], i))); for (const u of rt) if (D[u] < 1e8 && (!best || D[u]+C.len(C, u, v) < best.l)) { const p = [v]; let x = u; while (x !== v) { p.push(x); x = P[x]; } p.push(v); best = { l: D[u]+C.len(C, u, v), p: p.reverse(), k }; } } if (!best) throw Error('no dual');
+    H[i].a = [...a.slice(best.k), ...a.slice(0, best.k), a[best.k]]; H[i].b = best.p; H[i].v = a[best.k]; take(best.p); mark(best.p); tidy(); }
+  // four corners at each v, counter-clockwise: a-out | b-out | a-in | b-in
+  const corner = (h, q) => { const a = h.a, b = h.b, s = sectors(h.v, [a[1], b[1], a[a.length-2], b[b.length-2]]); return s(q, (q+1)%4).filter(u => !used.has(u)); };
+  const reach = (h, q) => dijkstra(C, corner(h, q).map(u => [u, C.len(C, h.v, u), -2]), u => !used.has(u));
+  const arc = (h, q, k, r) => { const { D, P } = reach(h, q); let b = 1e9, e = -1; for (const u of corner(k, r)) if (D[u]+C.len(C, u, k.v) < b) { b = D[u]+C.len(C, u, k.v); e = u; } if (e < 0) return null; const p = [k.v]; while (e >= 0) { p.push(e); e = P[e]; } p.push(h.v); return { l: b, p: p.reverse() }; };
+  const costs = (h, q) => { const { D } = reach(h, q); return k => [0,1,2,3].map(r => Math.min(1e9, ...corner(k, r).map(u => D[u]+C.len(C, u, k.v)))); };
+  return { C, H, arc, costs, lay: p => { take(p); mark(p); tidy(); }, L }; }
+/* Chain marking: a_1, b_1, a_2, b_2, ... each curve crossing the next one once. Staircases, regular polygons and the row of
+   holes on the model all carry such a chain, so matching chain to chain keeps every step local. */
+function chainMark(C, g, guide) { const { H, used, take, mark, tidy, sectors } = marking(C, g, guide, true), A = H.map(h => h.a.slice(0, -1)), len = (a, b) => C.len(C, a, b), nbr = (a, k, left) => { const n = a.length, nx = a[(k+1)%n], pv = a[mod(k-1, n)], f = sectors(a[k], [nx, pv]); return (left ? f(0, 1) : f(1, 0)).filter(u => !used.has(u)); }, idx = (a, m, bad) => a.map((_, k) => k).filter(k => k%Math.max(1, Math.floor(a.length/m)) === 0 && !bad.has(a[k]));
+  let ord = A.map((_, i) => i); if (!guide) { const side = A.map(a => [true, false].map(l => dijkstra(C, a.flatMap((v, k) => nbr(a, k, l).map(u => [u, len(v, u), -1])), u => !used.has(u)).D)), near = (D, a, l) => { let b = 1e9; a.forEach((v, k) => nbr(a, k, l).forEach(u => { b = Math.min(b, D[u]+len(u, v)); })); return b; };
+    const cost = A.map((_, i) => A.map((b, j) => i === j ? near(side[i][0], b, false) : Math.min(near(side[i][0], b, true)+near(side[i][1], b, false), near(side[i][0], b, false)+near(side[i][1], b, true)))), tot = p => p.reduce((s, x, i) => i ? s+cost[p[i-1]][x] : 0, 0)+cost[p[g-1]][p[g-1]]; let best = null;
+    for (let s0 = 0; s0 < g; s0++) { let p = [s0]; while (p.length < g) { const e = p[p.length-1]; let b = -1; for (let i = 0; i < g; i++) if (!p.includes(i) && (b < 0 || cost[e][i] < cost[e][b])) b = i; p.push(b); } for (let go = true; go;) { go = false; for (let i = 0; i < g; i++) for (let k = i+1; k < g; k++) { const q = [...p.slice(0, i), ...p.slice(i, k+1).reverse(), ...p.slice(k+1)]; if (tot(q) < tot(p)-1e-9) { p = q; go = true; } } } if (!best || tot(p) < tot(best)) best = p; } ord = best; }
+  const a = ord.map(i => A[i]), paths = [], cross = new Set(), from = (x, k, l, ok) => dijkstra(C, nbr(x, k, l).filter(ok).map(u => [u, len(x[k], u), -1]), u => !used.has(u) && ok(u)), end = (D, x, k, l) => { let b = 1e9, e = -1; for (const u of nbr(x, k, l)) if (D[u]+len(u, x[k]) < b) { b = D[u]+len(u, x[k]); e = u; } return [b, e]; }, trail = (P, e, v, w) => { const p = [w]; while (e >= 0) { p.push(e); e = P[e]; } p.push(v); return p.reverse(); }, lay = p => { take(p); mark(p); tidy(); };
+  const vAt = [], wAt = []; for (let i = 0; i < g; i++) { const ok = u => !guide || guide.b(C.pay[u], i); let best = null;
+    if (i === g-1) { for (const k of idx(a[i], 16, cross)) { const { D, P } = from(a[i], k, true, ok), [c, e] = end(D, a[i], k, false); if (c < 1e8 && (!best || c < best.c)) best = { c, k, p: trail(P, e, a[i][k], a[i][k]) }; } if (!best) throw Error('chain end'); vAt[i] = a[i][best.k]; lay(best.p); paths.push(['P'+i, best.p]); break; }
+    const J = idx(a[i+1], 40, cross); for (const k of idx(a[i], 16, cross)) { const l = from(a[i], k, true, ok).D, r = from(a[i], k, false, ok).D; for (const j of J) for (const f of [false, true]) { const c = end(l, a[i+1], j, f)[0]+end(r, a[i+1], j, !f)[0]; if (c < 1e8 && (!best || c < best.c)) best = { c, k, j, f }; } } if (!best) throw Error('chain');
+    const v = a[i][best.k], w = a[i+1][best.j]; if (best.f) a[i+1] = [...a[i+1]].reverse(); const j = a[i+1].indexOf(w), k = best.k; let q = from(a[i], k, true, ok), [, e] = end(q.D, a[i+1], j, false); if (e < 0) throw Error('chain p'); const p = trail(q.P, e, v, w); lay(p); q = from(a[i], k, false, ok); [, e] = end(q.D, a[i+1], j, true); if (e < 0) { q = from(a[i], k, false, () => true); [, e] = end(q.D, a[i+1], j, true); } if (e < 0) throw Error('chain q'); const z = trail(q.P, e, v, w).reverse(); lay(z); paths.push(['P'+i, p], ['Q'+i, z]); vAt[i] = v; wAt[i+1] = w; cross.add(v); cross.add(w); }
+  a.forEach((x, i) => { const cut = (s, t) => { const n = x.length, p = [s]; let k = x.indexOf(s); do { k = (k+1)%n; p.push(x[k]); } while (x[k] !== t); return p; }; if (i) paths.push(['A'+i, cut(wAt[i], vAt[i])], ['B'+i, cut(vAt[i], wAt[i])]); else paths.push(['A0', cut(vAt[0], vAt[0])]); });
+  return { C, paths }; }
+function openDisc(C, paths) { // cut the closed mesh along the labelled paths
+  const lab = new Map(); for (const [l, p] of paths) for (let i = 1; i < p.length; i++) { lab.set(p[i-1]*1e5+p[i], [l, 1, i-1]); lab.set(p[i]*1e5+p[i-1], [l, -1, i-1]); }
+  const F = C.T.length, par = Int32Array.from({ length: F*3 }, (_, i) => i), f = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  C.T.forEach((t, x) => { for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3]; if (lab.has(a*1e5+b)) continue; const y = C.E.get(b*1e5+a), u = C.T[y]; par[f(x*3+e)] = f(y*3+u.indexOf(a)); par[f(x*3+(e+1)%3)] = f(y*3+u.indexOf(b)); } });
+  const id = new Map(), D = { gid: [], pay: [], tris: [], sides: [] }, loc = (c, v) => { const r = f(c); if (!id.has(r)) { id.set(r, id.size); D.gid.push(v); D.pay.push(C.pay[v]); } return id.get(r); }, bd = new Map();
+  C.T.forEach((t, x) => { const l = [0,1,2].map(e => loc(x*3+e, t[e])); D.tris.push([...l, t[3]]); for (let e = 0; e < 3; e++) { const m = lab.get(t[e]*1e5+t[(e+1)%3]); if (m) bd.set(l[e], [l[(e+1)%3], m]); } });
+  const plen = new Map(paths.map(([l, p]) => [l, p.length-1])); let s = null; for (const [v, [, [l, d, i]]] of bd) if (l === paths[0][0] && d === 1 && i === 0) s = v; let v = s, cnt = 0; do { const [w, [l, d, i]] = bd.get(v); if (d > 0 ? i === 0 : i === plen.get(l)-1) D.sides.push({ l, d, v: [v] }); D.sides[D.sides.length-1].v.push(w); v = w; cnt++; } while (v !== s && cnt <= bd.size);
+  if (cnt !== bd.size) throw Error('not a disc'); return D; }
+function direct(M, T, g, seed = 0, chain = false) { let aniso = seed && M.dirs[seed-1]; // cylinder directions: tube loops all chosen along one direction of the flat surface
+  const eu = (C, a, b) => Math.hypot(C.pay[a][0]-C.pay[b][0], C.pay[a][1]-C.pay[b][1], C.pay[a][2]-C.pay[b][2]);
+  // flat edge lengths on the user's surface, read in the chart of the original triangle
+  const chart = (p, f) => { let x = 0, y = 0; const gs = M.tris[f], ds = M.dtris[f]; for (const k in p) { const i = gs.indexOf(+k); x += p[k]*M.xy[ds[i]][0]; y += p[k]*M.xy[ds[i]][1]; } return [x, y]; }, flat = (C, a, b) => { const k = a*1e5+b; let l = C.L.get(k); if (l === undefined) { const f = C.T[C.E.get(k)][3], p = chart(C.pay[a], f), q = chart(C.pay[b], f); l = aniso ? Math.hypot((p[0]-q[0])*aniso[0]+(p[1]-q[1])*aniso[1], 4*((p[0]-q[0])*aniso[1]-(p[1]-q[1])*aniso[0])) : Math.hypot(p[0]-q[0], p[1]-q[1])*(1+wob(p, q)); C.L.set(k, l); C.L.set(b*1e5+a, l); } return l; };
+  const jr = rngOf(seed*131+7), w = Array.from({ length: 5 }, () => (jr()-.5)*4), wob = (p, q) => seed ? .18*Math.sin(w[0]*(p[0]+q[0])+w[1]*(p[1]+q[1])+w[2]*3)*Math.cos(w[3]*(p[1]+q[1])+w[4]*(p[0]+q[0])) : 0; // breaks ties between equally short loops
+  const A = closedMesh(M.tris.map((t, f) => [...t, f]), Array.from({ length: M.n }, (_, i) => ({ [i]: 1 })), flat); A.L = new Map(); A.phase = () => { aniso = null; A.L.clear(); }; const inner = c => { let b = 0, d = 1e9; T.pos.forEach((p, i) => { const e = Math.hypot(p[0]-c, p[1]-(T.R-T.r), p[2]); if (e < d) { d = e; b = i; } }); return b; };
+  if (chain) { const m = openDisc(A, chainMark(A, g).paths); if (!T.chainDisc) { const B = closedMesh(T.tris.map((t, f) => [...t, f]), T.pos, eu), vi = T.cx.map(inner), hw = T.R-T.r+.14; const t = openDisc(B, chainMark(B, g, { v: (_, i) => vi[i], a: (p, i) => Math.hypot(p[0]-T.cx[i], p[1]) < hw, b: (p, i) => Math.abs(p[1]) < .34 && p[0] > T.cx[i] && (i === g-1 || p[0] < T.cx[i+1]) }).paths); tutte(t); T.chainDisc = { t, loc: locator(t.xy, t.tris) }; }
+    const t = T.chainDisc.t, n = m.sides.length; let r = -1; for (let k = 0; k < n; k++) if (m.sides.every((s, i) => { const o = t.sides[(i+k)%n]; return o.l === s.l && o.d === s.d; })) r = k; if (r < 0 || t.sides.length !== n) throw Error('chain words '+m.sides.map(s => s.l+(s.d > 0 ? '+' : '-')).join(' ')+' / '+t.sides.map(s => s.l+(s.d > 0 ? '+' : '-')).join(' ')); tutte(m); return overlay(m, T.chainDisc, r, M, M.cap||90000); }
+  const X = marking(A, g);
+  const B = closedMesh(T.tris.map((t, f) => [...t, f]), T.pos, eu), v0 = T.cx.map(c => { let b = 0, d = 1e9; T.pos.forEach((p, i) => { const e = Math.hypot(p[0]-c, p[1]-(T.R-T.r), p[2]); if (e < d) { d = e; b = i; } }); return b; });
+  const Y = marking(B, g, { v0, v: (_, i) => v0[i], a: (p, i) => Math.abs(p[0]-T.cx[i]) < .3 && p[1] > 0, b: (p, i) => Math.hypot(p[0]-T.cx[i], p[1]) < T.R });
+  // line the handles up in the order that keeps neighbours close
+  const cost = X.H.map((h, i) => { const q = [0,1,2,3].map(k => X.costs(h, k)); return X.H.map((k, j) => i === j ? 0 : Math.min(...q.flatMap(f => f(k)))); }); let ord = null, bl = 1e9; const len = p => p.reduce((s, x, i) => i ? s+cost[p[i-1]][x] : 0, 0);
+  for (let s0 = 0; s0 < g; s0++) { let p = [s0]; while (p.length < g) { const e = p[p.length-1]; let b = -1; for (let i = 0; i < g; i++) if (!p.includes(i) && (b < 0 || cost[e][i] < cost[e][b])) b = i; p.push(b); } // nearest neighbour, then uncross
+    for (let go = true; go;) { go = false; for (let i = 0; i < g; i++) for (let k = i+1; k < g; k++) { const q = [...p.slice(0, i), ...p.slice(i, k+1).reverse(), ...p.slice(k+1)]; if (len(q) < len(p)-1e-9) { p = q; go = true; } } } if (len(p) < bl) { bl = len(p); ord = p; } }
+  const HX = ord.map(i => X.H[i]), rev = h => { h.a = [...h.a].reverse(); h.b = [...h.b].reverse(); }, cX = [], cY = [], nx = Math.sqrt(3), ny = Math.sqrt(T.area); let arr = -1;
+  for (let i = 0; i+1 < g; i++) { let b = null; const cx = [0,1,2,3].map(q => X.costs(HX[i], q)(HX[i+1])), cy = [0,1,2,3].map(q => Y.costs(Y.H[i], q)(Y.H[i+1])); for (let q = 0; q < 4; q++) if (q !== arr) for (let r = 0; r < 4; r++) for (const f of [0, 2]) for (const e of i ? [0] : [0, 2]) { const c = cx[q][r]/nx+cy[(q+e)%4][(r+f)%4]/ny; if (!b || c < b.c) b = { c, q, r, f, e }; }
+    if (b.e) rev(Y.H[i]); if (b.f) rev(Y.H[i+1]); const p = X.arc(HX[i], b.q, HX[i+1], b.r), s = Y.arc(Y.H[i], b.q, Y.H[i+1], b.r); X.lay(p.p); Y.lay(s.p); cX.push(p.p); cY.push(s.p); arr = b.r; }
+  const paths = (H, c) => [...H.flatMap((h, i) => [['a'+i, h.a], ['b'+i, h.b]]), ...c.map((p, i) => ['c'+i, p])], m = openDisc(A, paths(HX, cX)), t = openDisc(B, paths(Y.H, cY)), n = m.sides.length; let r = -1; for (let k = 0; k < n; k++) if (m.sides.every((s, i) => { const o = t.sides[(i+k)%n]; return o.l === s.l && o.d === s.d; })) r = k;
+  if (r < 0 || t.sides.length !== n) throw Error('words '+m.sides.map(s => s.l+s.d)+' / '+t.sides.map(s => s.l+s.d)); tutte(m); tutte(t); return overlay(m, { t, loc: locator(t.xy, t.tris) }, r, M, M.cap||90000); }
+
+/* Main entry. polys: a connected set of [{ P: corners, w: [{l,d}] }]; arrow d=+1 runs from corner i to i+1. */
+function build(input, opt = {}) {
+  const info = classifyAll(input.map(q => q.w)), T = model(info, opt.kind||'boy'), scale = 1/Math.sqrt(input.reduce((s, q) => s+Math.abs(area2(q.P))/2, 0)/3);
+  const polys = input.map(({ P, w }) => { const o = P[0]; P = P.map(p => [(p[0]-o[0])*scale, (p[1]-o[1])*scale]); w = w.map(s => ({ l: s.l, d: s.d }));
+    if (area2(P) < 0) { P = [P[0], ...P.slice(1).reverse()]; w = w.map(s => ({ l: s.l, d: -s.d })).reverse(); } return { P, w, o }; });
+  const Ds = meshPolygons(polys, opt.count||(info.orientable && info.genus > 3 ? 1600 : 800)); Ds.forEach(splitChords);
+  for (let k = 0; k < 3; k++) { // no two edges may join the same pair of points once glued
+    const n = weld(Ds).n, cnt = new Map(), K = (D, u, v) => { const a = D.gid[u], b = D.gid[v]; return a < b ? a*n+b : b*n+a; }; Ds.forEach(D => D.tris.forEach(t => { for (let e = 0; e < 3; e++) { const q = K(D, t[e], t[(e+1)%3]); cnt.set(q, (cnt.get(q)||0)+1); } }));
+    let made = 0; Ds.forEach(D => { made += splitEdges(D, (u, v, c) => c === 2 && cnt.get(K(D, u, v)) > 2 ? .5 : 0).length; }); if (!made) break; }
+  const xy = [], dtris = [], locs = [], base = []; for (const D of Ds) { const o = xy.length; base.push(dtris.length); D.pay.forEach(p => xy.push(p)); D.tris.forEach(t => dtris.push([t[0]+o, t[1]+o, t[2]+o])); locs.push(locator(D.pay, D.tris)); }
+  const G = weld(Ds), M = { n: G.n, tris: G.tris, xy, dtris, unit: dtris.reduce((s, t) => s+area2(t.map(v => xy[v])), 0)/dtris.length };
+  { const ds = []; for (const { P } of polys) P.forEach((p, i) => { const q = P[(i+1)%P.length], l = Math.hypot(q[0]-p[0], q[1]-p[1]), d = [(q[0]-p[0])/l, (q[1]-p[1])/l], e = ds.find(x => Math.abs(x.d[0]*d[1]-x.d[1]*d[0]) < .02); if (e) e.l += l; else ds.push({ d, l }); }); ds.sort((a, b) => b.l-a.l); M.dirs = ds.slice(0, 8).map(x => x.d); }
+  Ds.forEach(D => D.pay = D.gid.map(g => ({ [g]: 1 })));
+  const hint = opt.hint; let best = null;
+  if (info.orientable && info.genus > 1 && !opt.search && !(hint && hint.q !== undefined)) { // a few tie-breaks, keep the least stretched
+    const t1 = Date.now(); for (let k = hint && hint.k || 0; k < (hint && hint.k !== undefined ? hint.k+1 : opt.ties||18); k++) { if (best && Date.now()-t1 > (opt.budget||900)) break; try { M.cap = hint ? 90000 : best ? Math.min(90000, best.Q.n*1.3) : k < 8 ? Math.max(26000, info.genus*7000) : 90000; const Q = direct(M, T, info.genus, k>>1, k%2 === 0); if (!Q) continue; settle(T, Q, 60); const q = quality(T, Q), e = energy(Q)*(1+12*Math.max(0, .94-q)+12*Math.max(0, q-1.02)); if (globalThis.DBG) console.log('  tie', k, 'N', Q.n, 'E', energy(Q).toFixed(0), q.toFixed(2), Date.now()-t1); if (!best || e < best.e) best = { Q, e, hint: { k }, direct: true }; } catch (e) { if (globalThis.DBG) console.log(e.stack.slice(0, 200)); } } }
+  if (!best && info.orientable && info.genus > 4) throw Error('no map');
+  // Otherwise many maps are valid gluings; try several and keep the least stretched one within the time budget.
+  const single = info.orientable ? info.genus < 2 : info.genus < 3, seeds = single ? [0] : opt.seeds||SEEDS[(info.orientable ? 'o' : 'n')+info.genus]||[0,1,2,3], t0 = Date.now(), budget = opt.budget||2200, seen = new Set(); let tried = 0, cap = 14000;
+    for (let q = hint ? hint.q|0 : 0; !(best && best.direct) && q < (hint ? hint.q+1 : single ? 5 : opt.tries||60); q++) { if (hint && best || q > 0 && best && Date.now()-t0 > budget) break;
+    const rng = rngOf(q*31+3), vq = seeds[q%seeds.length]; let m = reduce(joinDiscs(Ds.map(copy), rng), rng), t = T.variant(vq);
+    const h = meet(m.sides, t.sides, rng); if (!h) throw Error('no match');
+    for (const s of h[0].path) m = cutGlue(m, ...s);
+    const tk = vq+':'+JSON.stringify(h[1].path); let R = T.ready.get(tk);
+    if (!R) { for (const s of h[1].path) t = cutGlue(t, ...s); tutte(t); R = { t, loc: locator(t.xy, t.tris) }; T.ready.set(tk, R); } t = R.t;
+    const cands = [];
+    for (const [mi, mm] of [m, mirror(m)].entries()) { if (hint && hint.mi !== mi) continue; const al = alignments(mm.sides, t.sides); if (!al.length) continue; tutte(mm);
+      for (const r of al) { if (hint && hint.r !== r) continue; if (best && Date.now()-t0 > budget*1.5) break; const Q = overlay(mm, R, r, M, cap); if (!Q) continue; const e = energy(Q), k = e.toFixed(2); if (seen.has(k)) continue; seen.add(k); cands.push({ Q, e, hint: { q, mi, r } }); cap = Math.min(cap, Q.n*1.5); } }
+    if (!cands.length && !best) cap *= 2;
+    cands.sort((a, b) => a.e-b.e);
+    for (const c of cands.slice(0, 2)) { tried++; settle(T, c.Q, 50); c.q = quality(T, c.Q); c.e = energy(c.Q)*(1+12*Math.max(0, .94-c.q)+12*Math.max(0, c.q-1.02)); if (!best || c.e < best.e) { best = c; best.seed = vq; } } }
+  if (!best) { if (hint) return build(input, { ...opt, hint: null }); throw Error('no map'); }
+  settle(T, best.Q, info.genus > 6 ? 50 : 100); refineClosed(T, best.Q, info.genus > 6 ? .3 : .24); settle(T, best.Q, info.genus > 6 ? 20 : 40);
+  const Q = best.Q, S = Q.S;
+  const at = (i, x, y) => { x = (x-polys[i].o[0])*scale; y = (y-polys[i].o[1])*scale; const f = base[i]+locs[i]([x, y])[0]; let bf = Q.kids[f][0], bv = -1e9, bw = [1,0,0]; for (const k of Q.kids[f]) { const [A, B, C] = Q.chart[k], d = (B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]); if (Math.abs(d) < 1e-14) continue;
+      const v = ((x-A[0])*(C[1]-A[1])-(y-A[1])*(C[0]-A[0]))/d, w = ((B[0]-A[0])*(y-A[1])-(B[1]-A[1])*(x-A[0]))/d, m = Math.min(1-v-w, v, w); if (m > bv) { bv = m; bf = k; bw = [1-v-w, v, w]; } }
+    bw = bw.map(x => Math.max(0, x)); const s = bw[0]+bw[1]+bw[2], p = [0,0,0]; for (let k = 0; k < 3; k++) { const c = S[Q.I[bf*3+k]][1]; for (let i = 0; i < 3; i++) p[i] += bw[k]/s*c[i]; } return snap(T, p); };
+  const skin = i => { const out = [], hi = i+1 < base.length ? base[i+1] : M.tris.length; for (let f = base[i]; f < hi; f++) for (const k of Q.kids[f]) out.push(Q.chart[k].map(p => [p[0]/scale+polys[i].o[0], p[1]/scale+polys[i].o[1]])); return out; };
+  return { skin, info, tried, hint: best.hint, seed: best.seed, T, Q, quality: quality(T, Q), energy: energy(Q), map: at };
+}
+function plainSkin(polys, count) { const s = 1/Math.sqrt(polys.reduce((a, q) => a+Math.abs(area2(q.P))/2, 0)); return meshPolygons(polys.map(q => ({ w: q.w, P: q.P.map(p => [p[0]*s, p[1]*s]) })), count).map(D => D.tris.map(t => [0,1,2].map(k => D.pay[t[k]].map(x => x/s)))); }
+return { closestOnTri, pieces, plainSkin, flatTorus, shape, build, classifyAll, area2, inside, segDist, classes };
+})();
+
+/* Runs in a worker: builds surfaces and maps polygon points onto them. */
+const built = new Map(), hints = {};
+function surfaceMesh(r) { const T = r.T, n = T.n, F = T.tris.length, morph = Topo.shape(T, r.Q), raw = T.pos.map(morph), mid = [0,1,2].map(i => { let a = 1e9, b = -1e9; for (const p of raw) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); } return (a+b)/2; }), pos = raw.map(p => p.map((x, i) => x-mid[i])), N = new Float32Array(n*3), ref = Array(n).fill(null), P = new Float32Array(F*9), O = new Float32Array(F*9), fn = [];
+  let vol = 0; for (let f = 0; f < r.Q.F; f++) { const [a,b,c] = [0,1,2].map(k => r.Q.S[r.Q.I[f*3+k]][1]); vol += a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]); }
+  const fz = r.info.orientable && vol > 0 ? -1 : 1; r.out = p => { const q = morph(p).map((x, i) => x-mid[i]); q[2] *= fz; return q; }; // same handedness as the drawing, seen from outside
+  T.tris.forEach((t, f) => { const [a,b,c] = t.map(v => pos[v]), u = b.map((x, i) => x-a[i]), v = c.map((x, i) => x-a[i]), m = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]], l = Math.hypot(...m); fn[f] = l > 1e-14 ? m.map(x => x/l) : [0,0,0];
+    for (const v of t) { if (!ref[v] && l > 1e-14) ref[v] = fn[f]; const q = ref[v]||[0,0,1], s = m[0]*q[0]+m[1]*q[1]+m[2]*q[2] < 0 ? -1 : 1; for (let i = 0; i < 3; i++) N[v*3+i] += s*m[i]; } });
+  let R = 0; T.tris.forEach((t, f) => { const m = fn[f]; t.forEach((v, k) => { const p = pos[v], s = N[v*3]*m[0]+N[v*3+1]*m[1]+N[v*3+2]*m[2] < 0 ? -1 : 1, l = s*(Math.hypot(N[v*3], N[v*3+1], N[v*3+2])||1); R = Math.max(R, Math.hypot(...p)); for (let i = 0; i < 3; i++) { const z = i === 2 ? fz : 1; P[f*9+k*3+i] = p[i]*z; O[f*9+k*3+i] = N[v*3+i]/l*z; } }); });
+  r.mesh = { V: pos.map(p => [p[0], p[1], p[2]*fz]), F: T.tris.map(t => [t[0], t[1], t[2]]) };
+  return { pos: P, nor: O, R, cross: r.info.orientable ? null : crossings(T.tris, pos) }; }
+function crossings(tris, pos) { // curves where a one-sided surface passes through itself
+  const h = new Map(), c = .2, out = [], done = new Set(), F = tris.length, box = tris.map(t => [0,1,2].flatMap(i => { const a = t.map(v => pos[v][i]); return [Math.min(...a), Math.max(...a)]; }));
+  const hit = (p, q, A, B, C) => { const d = q.map((x, i) => x-p[i]), e = B.map((x, i) => x-A[i]), f = C.map((x, i) => x-A[i]), P = [d[1]*f[2]-d[2]*f[1], d[2]*f[0]-d[0]*f[2], d[0]*f[1]-d[1]*f[0]], D = e[0]*P[0]+e[1]*P[1]+e[2]*P[2]; if (Math.abs(D) < 1e-14) return null; const s = p.map((x, i) => x-A[i]), u = (s[0]*P[0]+s[1]*P[1]+s[2]*P[2])/D; if (u < 0 || u > 1) return null; const Q = [s[1]*e[2]-s[2]*e[1], s[2]*e[0]-s[0]*e[2], s[0]*e[1]-s[1]*e[0]], v = (d[0]*Q[0]+d[1]*Q[1]+d[2]*Q[2])/D; if (v < 0 || u+v > 1) return null; const t = (f[0]*Q[0]+f[1]*Q[1]+f[2]*Q[2])/D; return t < 0 || t > 1 ? null : p.map((x, i) => x+d[i]*t); };
+  box.forEach((b, f) => { for (let x = Math.floor(b[0]/c); x <= Math.floor(b[1]/c); x++) for (let y = Math.floor(b[2]/c); y <= Math.floor(b[3]/c); y++) for (let z = Math.floor(b[4]/c); z <= Math.floor(b[5]/c); z++) { const k = (x+99)*40000+(y+99)*200+z+99, L = h.get(k); if (!L) { h.set(k, [f]); continue; }
+    for (const g of L) { const B = box[g]; if (b[0] > B[1] || B[0] > b[1] || b[2] > B[3] || B[2] > b[3] || b[4] > B[5] || B[4] > b[5]) continue; if (tris[f].some(v => tris[g].includes(v))) continue; const id = f*F+g; if (done.has(id)) continue; done.add(id); const P = tris[f].map(v => pos[v]), Q = tris[g].map(v => pos[v]), pts = []; for (let i = 0; i < 3; i++) { const a = hit(P[i], P[(i+1)%3], ...Q), d = hit(Q[i], Q[(i+1)%3], ...P); if (a) pts.push(a); if (d) pts.push(d); } if (pts.length > 1) out.push(...pts[0], ...pts[1]); } L.push(f); } });
+  return new Float32Array(out); }
+// a region with a hole is several polygons: find the one a point is in
+function partOf(b, x, y) { if (b.parts.length === 1) return b.parts[0].k; let best = 0, bd = 1e9; for (const { k, P } of b.parts) { if (Topo.inside(P, x, y)) return k; P.forEach((p, i) => { const d = Topo.segDist([x, y], p, P[(i+1)%P.length])[0]; if (d < bd) { bd = d; best = k; } }); } return best; }
+function skin(id) { const b = built.get(id); if (!b) return null; let T = b.parts.flatMap(q => b.r.skin(q.k).map(t => Object.assign(t, { k: q.k }))); if (T.length < 7000) T = T.flatMap(t0 => { const [a, c, e] = t0; const m = (p, q) => [(p[0]+q[0])/2, (p[1]+q[1])/2], x = m(a, c), y = m(c, e), z = m(e, a); return [[a, x, z], [x, c, y], [z, y, e], [x, y, z]].map(t => Object.assign(t, { k: t0.k })); });
+  const pos = new Float32Array(T.length*9), at = new Float32Array(T.length*6), memo = new Map(); T.forEach((t, f) => t.forEach((p, k) => { const key = p[0].toFixed(4)+','+p[1].toFixed(4); let q = memo.get(key); if (!q) memo.set(key, q = b.r.out(b.r.map(t.k, p[0], p[1]))); pos.set(q, f*9+k*3); at.set(p, f*6+k*2); })); return { p: id, comp: b.comp, pos, at }; }
+/* Fill on the surface: refine the mesh near the red curves, find every mesh edge a curve crosses, flood from the seed
+   without passing those crossings, and trim the border triangles exactly where the curves cut them. */
+function floodSurface(mesh, curves, seeds) { const V = mesh.V.map(p => p), F0 = mesh.F, H = .03, c = .14, K = (x, y, z) => (Math.floor(x/c)+500)*1e6+(Math.floor(y/c)+500)*1e3+Math.floor(z/c)+500, hash = new Map(), segs = [];
+  // press the curves onto the mesh itself, so a crossing is never missed by a hair
+  if (!mesh.th) { mesh.th = new Map(); F0.forEach((t, f) => { const lo = [0,1,2].map(i => Math.min(...t.map(v => V[v][i]))), hi = [0,1,2].map(i => Math.max(...t.map(v => V[v][i]))); for (let x = Math.floor(lo[0]/c); x <= Math.floor(hi[0]/c); x++) for (let y = Math.floor(lo[1]/c); y <= Math.floor(hi[1]/c); y++) for (let z = Math.floor(lo[2]/c); z <= Math.floor(hi[2]/c); z++) { const k = K((x+.5)*c, (y+.5)*c, (z+.5)*c); if (!mesh.th.has(k)) mesh.th.set(k, []); mesh.th.get(k).push(f); } }); }
+  const onto = p => { let b = p, bd = 1e9; const seen = new Set(); for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) for (const f of mesh.th.get(K(p[0]+x*c, p[1]+y*c, p[2]+z*c))||[]) { if (seen.has(f)) continue; seen.add(f); const q = Topo.closestOnTri(p, ...F0[f].map(v => V[v])), d = (q[0]-p[0])**2+(q[1]-p[1])**2+(q[2]-p[2])**2; if (d < bd) { bd = d; b = q; } } return b; };
+  seeds = seeds.map(onto);
+  for (const a of curves) { const P = []; for (let i = 0; i < a.length; i += 3) P.push(onto([a[i], a[i+1], a[i+2]])); if (P.length < 2) continue; const ext = (p, q) => { const d = p.map((x, i) => x-q[i]), l = Math.hypot(...d)||1; return p.map((x, i) => x+d[i]/l*.012); }; P.unshift(ext(P[0], P[1])); P.push(ext(P[P.length-1], P[P.length-2])); for (let i = 1; i < P.length; i++) { const p = P[i-1], q = P[i], n = segs.push([p, q])-1; const m = [0,1,2].map(k => (p[k]+q[k])/2), h = K(...m); if (!hash.has(h)) hash.set(h, []); hash.get(h).push(n); } }
+  const near = (m, r) => { const out = [], k = Math.ceil(r/c); for (let x = -k; x <= k; x++) for (let y = -k; y <= k; y++) for (let z = -k; z <= k; z++) { const L = hash.get(K(m[0]+x*c, m[1]+y*c, m[2]+z*c)); if (L) for (const s of L) out.push(s); } return out; }, D = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]), mid = (a, b) => [(a[0]+b[0])/2, (a[1]+b[1])/2, (a[2]+b[2])/2];
+  let F = F0; for (let round = 0; round < 6; round++) { const M = new Map(), n = 2e5, key = (a, b) => a < b ? a*n+b : b*n+a, want = new Map(); for (const t of F) for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3], k = key(a, b); if (want.has(k)) continue; const l = D(V[a], V[b]); let y = false; if (l > H) { const m = mid(V[a], V[b]), R = l*.8+.02; y = near(m, R).some(s => D(segs[s][0], m) < R); } want.set(k, y); if (y) M.set(k, V.push(mid(V[a], V[b]))-1); } if (!M.size || V.length > 9e4) break;
+    const G = []; for (const t of F) { const m = [0,1,2].map(e => M.get(key(t[e], t[(e+1)%3]))), q = m.filter(x => x !== undefined).length; if (!q) { G.push(t); continue; } if (q === 3) { G.push([t[0],m[0],m[2]],[m[0],t[1],m[1]],[m[2],m[1],t[2]],[m[0],m[1],m[2]]); continue; } let e = 0; while (q === 1 ? m[e] === undefined : m[(e+1)%3] !== undefined) e++; const x = t[e], y = t[(e+1)%3], z = t[(e+2)%3]; if (q === 1) G.push([x,m[e],z],[m[e],y,z]); else G.push([x,m[e],m[(e+2)%3]],[m[e],y,z],[m[e],z,m[(e+2)%3]]); } F = G; }
+  const n = V.length, nb = Array.from({ length: n }, () => []), nor = new Map(), key = (a, b) => a < b ? a*n+b : b*n+a, area = []; let total = 0; F.forEach((t, f) => { const [a, b, d] = t.map(v => V[v]), u = [0,1,2].map(i => b[i]-a[i]), v = [0,1,2].map(i => d[i]-a[i]), N = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]]; area[f] = Math.hypot(...N)/2; total += area[f]; for (let e = 0; e < 3; e++) { const k = key(t[e], t[(e+1)%3]), o = nor.get(k); if (!o) { nor.set(k, N); nb[t[e]].push(t[(e+1)%3]); nb[t[(e+1)%3]].push(t[e]); } else { const s = o[0]*N[0]+o[1]*N[1]+o[2]*N[2] < 0 ? -1 : 1; nor.set(k, [o[0]+s*N[0], o[1]+s*N[1], o[2]+s*N[2]]); } } });
+  const cuts = new Map(); for (const [k, N0] of nor) { const a = Math.floor(k/n), b = k%n, A = V[a], B = V[b], l = D(A, B), m = mid(A, B), L = near(m, l/2+.03); if (!L.length) continue; const nl = Math.hypot(...N0)||1, N = N0.map(x => x/nl), ux = [0,1,2].map(i => (B[i]-A[i])/l), uy = [N[1]*ux[2]-N[2]*ux[1], N[2]*ux[0]-N[0]*ux[2], N[0]*ux[1]-N[1]*ux[0]]; let lo = 2, hi = -1; const dt = (p, u) => (p[0]-A[0])*u[0]+(p[1]-A[1])*u[1]+(p[2]-A[2])*u[2];
+    for (const s of L) { const [p, q] = segs[s], y0 = dt(p, uy), y1 = dt(q, uy); if (y0 >= 0 === y1 >= 0) continue; const f = y0/(y0-y1), x = dt(p, ux)*(1-f)+dt(q, ux)*f; if (x < 0 || x >= l) continue; if (Math.abs(dt(p, N)*(1-f)+dt(q, N)*f) > .07) continue; lo = Math.min(lo, x/l); hi = Math.max(hi, x/l); } if (hi >= 0) cuts.set(k, [lo, hi]); }
+  // corners lying on a curve belong to the barrier itself
+  const wall = new Uint8Array(n); for (let v = 0; v < n; v++) for (const s of near(V[v], .03)) { const [p, q] = segs[s], d = [0,1,2].map(i => q[i]-p[i]), t = Math.max(0, Math.min(1, ((V[v][0]-p[0])*d[0]+(V[v][1]-p[1])*d[1]+(V[v][2]-p[2])*d[2])/(d[0]**2+d[1]**2+d[2]**2||1))); if (Math.hypot(...[0,1,2].map(i => V[v][i]-p[i]-t*d[i])) < .0045) { wall[v] = 1; break; } }
+  const lab = new Int32Array(n), seedLab = []; let nl = 0; const big = []; for (const s of seeds) { let b = -1, bd = 1e9; for (let v = 0; v < n; v++) { if (wall[v]) continue; const d = (V[v][0]-s[0])**2+(V[v][1]-s[1])**2+(V[v][2]-s[2])**2; if (d < bd) { bd = d; b = v; } } // nearest vertex on the seed's own side
+    const S = V.push(s)-1, side = v => { const m = mid(s, V[v]), l = D(s, V[v])||1; for (const x of near(m, l/2+.03)) { const [p, q] = segs[x], ux = [0,1,2].map(i => (V[v][i]-s[i])/l), N = nor.get(key(b, nb[b][0])), un = Math.hypot(...N)||1, uy = [(N[1]*ux[2]-N[2]*ux[1])/un, (N[2]*ux[0]-N[0]*ux[2])/un, (N[0]*ux[1]-N[1]*ux[0])/un], dt = (p, u) => (p[0]-s[0])*u[0]+(p[1]-s[1])*u[1]+(p[2]-s[2])*u[2], y0 = dt(p, uy), y1 = dt(q, uy); if (y0 >= 0 === y1 >= 0) continue; const f = y0/(y0-y1), z = dt(p, ux)*(1-f)+dt(q, ux)*f; if (z >= 0 && z < l && D(p, m) < l+.05) return false; } return true; }; V.pop();
+    if (!side(b)) { const seen = new Set([b]), q = [b]; for (let i = 0; i < q.length && i < 60; i++) { if (!wall[q[i]] && side(q[i])) { b = q[i]; break; } for (const u of nb[q[i]]) if (!seen.has(u)) { seen.add(u); q.push(u); } } }
+    if (!lab[b]) { lab[b] = ++nl; const st = [b]; while (st.length) { const v = st.pop(); for (const u of nb[v]) if (!lab[u] && !wall[u] && !cuts.has(key(u, v))) { lab[u] = nl; st.push(u); } } let A = 0; F.forEach((t, f) => { const c = (lab[t[0]] === nl)+(lab[t[1]] === nl)+(lab[t[2]] === nl); A += area[f]*c/3; }); big[nl] = A/total; } seedLab.push(lab[b]); }
+  const tri = {}; F.forEach(t => { for (const L of new Set([lab[t[0]], lab[t[1]], lab[t[2]]])) { if (!L) continue; const o = tri[L] = tri[L]||[], P = []; for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e+1)%3], ia = lab[a] === L, ib = lab[b] === L; if (ia || wall[a]) P.push(V[a]); if (ia !== ib && !wall[a] && !wall[b]) { const q = cuts.get(key(a, b)); let f = .5; if (q) { const fwd = a < b; f = ia ? (fwd ? q[0] : 1-q[1]) : (fwd ? q[1] : 1-q[0]); } P.push([0,1,2].map(i => V[a][i]+(V[b][i]-V[a][i])*f)); } } for (let i = 2; i < P.length; i++) o.push(...P[0], ...P[i-1], ...P[i]); } });
+  return { seedLab, big, tri }; }
+function flatMesh(q) { const pos = [], nor = [], g = Array.from({ length: q.m+1 }, (_, i) => Array.from({ length: q.n+1 }, (_, j) => q.surf(i/q.m, j/q.n))); let R = 0;
+  for (let i = 0; i < q.m; i++) for (let j = 0; j < q.n; j++) for (const [a, b] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]) { const x = g[i+a][j+b]; pos.push(...x.p); nor.push(...x.n); R = Math.max(R, Math.hypot(...x.p)); } return { pos: new Float32Array(pos), nor: new Float32Array(nor), R }; }
+function handle(m) {
+  if (m.type === 'build') { const out = m.comps.map(c => { try { const len = c.polys.map(q => q.P.map((p, i) => { const b = q.P[(i+1)%q.P.length]; return Math.hypot(b[0]-p[0], b[1]-p[1]); })), big = Math.max(...len.flat()), sig = JSON.stringify([c.polys.map(q => q.w.map(s => [s.l, s.d])), len.map(q => q.map(x => Math.round(Math.log(x/big)*1.5)))])+m.kind;
+        const info = Topo.classifyAll(c.polys.map(q => q.w)); if (info.orientable && info.genus === 1) { const q = Topo.flatTorus(c.polys); if (q) { const V = [], F = [], m = q.m, n = q.n; for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { V.push(q.surf(i/m, j/n).p); const a = i*n+j, b = (i+1)%m*n+j, d = (i+1)%m*n+(j+1)%n, e = i*n+(j+1)%n; F.push([a, b, d], [a, d, e]); } return { ids: c.ids, r: { mesh: { V, F }, info, map: q.map, out: p => p, skin: k => (q.sk = q.sk||Topo.plainSkin(c.polys, 1500))[k] }, g: flatMesh(q) }; } }
+        if (info.genus > (info.orientable ? 12 : 6)) return { ids: c.ids, error: 'big' };
+        const r = Topo.build(c.polys, { kind: m.kind, hint: hints[sig]||c.hint }); hints[sig] = r.hint; const g = surfaceMesh(r); return { ids: c.ids, r, g }; } catch (e) { return { ids: c.ids, error: String(e && e.message || e) }; } });
+    built.clear(); out.forEach((o, i) => { if (o.r) { const src = m.comps[i]; src.polys.forEach((q, k) => { const id = q.id; if (!built.has(id)) built.set(id, { r: o.r, parts: [], comp: i, R: o.g.R }); built.get(id).parts.push({ k, P: q.P }); }); } });
+    return { type: 'built', ver: m.ver, comps: out.map((o, i) => o.error ? { ids: o.ids, error: o.error } : { key: [0,1,2].map(j => { const q = m.comps[i].polys[0].P, c = [0,1].map(k => q.reduce((s, p) => s+p[k], 0)/q.length), x = o.r.out(o.r.map(0, q[0][0]+(c[0]-q[0][0])*(.3+.2*j), q[0][1]+(c[1]-q[0][1])*(.3+.2*j))); return x.map(v => v.toFixed(3)).join(); }).join(';')+';'+o.r.mesh.V.length, ids: o.ids, info: o.r.info, hint: o.r.hint, ...o.g }) }; }
+  if (m.type === 'flood') { const comps = new Map(built.size ? [...built.values()].map(b => [b.comp, b.r]) : []), res = m.seeds.map(() => null), wash = []; const pts = m.seeds.map(s => { const b = built.get(s.p); return b && { comp: b.comp, x: s.at3 || b.r.out(b.r.map(partOf(b, s.at[0], s.at[1]), s.at[0], s.at[1])) }; });
+    for (const [c, r] of comps) { const ix = pts.map((p, i) => p && p.comp === c ? i : -1).filter(i => i >= 0); if (!ix.length || !r.mesh) continue; const f = floodSurface(r.mesh, m.curves.filter(q => q.comp === c).map(q => q.a), ix.map(i => pts[i].x)); ix.forEach((i, j) => { res[i] = { lab: c+':'+f.seedLab[j], share: f.big[f.seedLab[j]] }; }); for (const L in f.tri) if (f.big[L] < .985 && ix.some((i, j) => f.seedLab[j] === +L && !m.seeds[i].probe)) wash.push({ comp: c, pos: new Float32Array(f.tri[L]) }); } return { type: 'flooded', ver: m.ver, seq: m.seq, res, wash }; }
+  if (m.type === 'skin') return { type: 'skinned', ver: m.ver, skins: m.ids.map(skin).filter(Boolean) };
+  return { type: 'mapped', ver: m.ver, tag: m.tag, seq: m.seq, lines: m.lines.map(l => { const b = built.get(l.p); if (!b) return null; const f = p => b.r.out(b.r.map(partOf(b, p[0], p[1]), p[0], p[1])), o = [], tol = .035*b.R; // trace adaptively, so lines stay joined where the surface moves fast
+    const seg = (p, P, q, Q, d) => { if (d < 14 && Math.hypot(P[0]-Q[0], P[1]-Q[1], P[2]-Q[2]) > tol) { const m = [(p[0]+q[0])/2, (p[1]+q[1])/2], M = f(m); seg(p, P, m, M, d+1); seg(m, M, q, Q, d+1); } else o.push(...Q); };
+    let p = l.pts[0], P = f(p); o.push(...P); for (let i = 1; i < l.pts.length; i++) { const q = l.pts[i], Q = f(q); seg(p, P, q, Q, 0); p = q; P = Q; } const a = new Float32Array(o); return { comp: b.comp, a }; }) };
+}
+if (typeof window === 'undefined' && typeof self !== 'undefined') self.onmessage = e => self.postMessage(handle(e.data));
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id), INK = { dark: { COL: ['#4cc9f0','#7bd88f','#ff9f43','#c79bff','#ff8fc0','#2fd6bb','#e3ea62','#8fa8ff','#e8e4d8','#d49a6a','#9be7ff','#b5f28a'], YEL: '#fbc531', RED: '#ff3b30', BG: '#050505', fill: 'rgba(251,197,49,.09)', glow: 'rgba(255,255,255,.3)' }, light: { COL: ['#0079ad','#2c8a45','#cc6a00','#7b45cc','#c8357a','#008070','#7d8200','#3e56c8','#5f5a50','#985822','#2a8db0','#4c9634'], YEL: '#b98400', RED: '#dc2418', BG: '#ffffff', fill: 'rgba(200,150,0,.10)', glow: 'rgba(0,0,0,.18)' } };
+let { COL, YEL, RED, BG, fill: TINT, glow: GLOW } = INK.dark, light = false; const ink = on => { ({ COL, YEL, RED, BG, fill: TINT, glow: GLOW } = INK[on ? 'light' : 'dark']); };
+const mod = (a, n) => ((a%n)+n)%n, dist = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]), copy = o => JSON.parse(JSON.stringify(o)), mixp = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t];
+/* State. A poly has corners v (positive area) and per edge i (corner i to i+1) a pair label l[i] or null and arrow d[i]. */
+let S, tool = 'red', redMode = 'free', sel = null, open = null, live = null, undo = [], redo = [], view = { k: 1, x: 0, y: 0 }, kind = 'boy';
+const poly = id => S.polys.find(p => p.id === id), newId = () => 1+Math.max(0, ...S.polys.map(p => p.id)), newLabel = () => { const u = new Set(S.polys.flatMap(p => p.l)); let i = 0; while (u.has(i)) i++; return i; };
+const edges = () => S.polys.flatMap(p => p.v.map((a, i) => ({ p, i, a, b: p.v[(i+1)%p.v.length], l: p.l[i], d: p.d[i] })));
+const partner = e => edges().find(f => f.l !== null && f.l === e.l && !(f.p === e.p && f.i === e.i));
+const letter = l => String.fromCharCode(97+l%26)+(l > 25 ? Math.floor(l/26) : ''), colour = l => l === null ? YEL : COL[l%COL.length];
+
+/* ---------- examples ---------- */
+const ngon = (n, r, rot, c = [0, 0]) => Array.from({ length: n }, (_, i) => [c[0]+r*Math.cos(rot+2*Math.PI*i/n), c[1]+r*Math.sin(rot+2*Math.PI*i/n)]);
+const word = s => ({ l: [...s].map(c => c.toLowerCase().charCodeAt(0)-97), d: [...s].map(c => c === c.toLowerCase() ? 1 : -1) });
+const mk = (straight, list, spokes) => { const polys = list.map(([v, w], i) => ({ id: i+1, v, ...word(w) })); return { straight, polys, strokes: spokes ? polys.flatMap(p => { const c = [0,1].map(k => p.v.reduce((s, q) => s+q[k], 0)/p.v.length); return p.v.map(q => [{ p: p.id, pts: [c, q] }]); }) : [], fills: [] }; };
+const poly2 = (list, straight = true) => ({ straight, strokes: [], fills: [], polys: list.map((p, i) => ({ id: i+1, ...p })) });
+const wordsOf = s => s.polys.map(p => p.l.map((l, i) => p.d[i] > 0 ? l : -1-l).join()).join('|'), stored = (s, k) => { if (k !== undefined) s.hk = { k, sig: wordsOf(s) }; return s; }; // k: which marking gave the least stretched map
+const regular = n => stored(poly2([{ v: ngon(4*n, 110, Math.PI/4/n), l: Array.from({ length: 4*n }, (_, i) => i%(2*n)), d: Array.from({ length: 4*n }, (_, i) => i < 2*n ? 1 : -1) }]), n === 12 ? 0 : 2);
+function stairs(n) { // 2n-1 unit squares going down and right; each row and each column closes up into a cylinder
+  const cells = Array.from({ length: 2*n-1 }, (_, i) => [Math.ceil(i/2), Math.floor(i/2)]), has = new Set(cells.map(String)), E = new Map(), put = (a, b, l, d) => E.set(String(a), [b, l, d]); for (const [x, y] of cells) { if (!has.has(String([x, y-1]))) put([x, y], [x+1, y], 2*x, 1); if (!has.has(String([x+1, y]))) put([x+1, y], [x+1, y+1], 2*y+1, 1); if (!has.has(String([x, y+1]))) put([x+1, y+1], [x, y+1], 2*x, -1); if (!has.has(String([x-1, y]))) put([x, y+1], [x, y], 2*y+1, -1); }
+  const v = [], l = [], d = []; let p = [0, 0]; do { v.push(p.map(x => x*50)); const [q, a, b] = E.get(String(p)); l.push(a); d.push(b); p = q; } while (p[0] || p[1]); return stored(poly2([{ v, l, d }]), { 3: 1, 4: 4, 5: 4, 6: 1, 7: 1, 8: 0, 9: 0, 10: 0, 12: 2 }[n]); }
+function slitSquares(n) { // n square tori, each cut along a slit; the top side of each slit is glued to the bottom side of the next
+  const cols = n < 4 ? n : Math.ceil(Math.sqrt(n)), out = []; for (let i = 0; i < n; i++) { const x = (i%cols)*165, y = Math.floor(i/cols)*165; out.push({ v: [[x, y], [x+100, y], [x+100, y+100], [x, y+100]], l: [n+2*i, n+2*i+1, n+2*i, n+2*i+1], d: [1, 1, -1, -1] }); } for (let i = 0; i < n; i++) { const [x, y] = out[i].v[0]; out.push({ v: [[x+27, y+50], [x+73, y+50]], l: [i, (i+1)%n], d: [1, -1], hole: i+1, slit: true }); } return stored(poly2(out), { 2: 3, 3: 3, 5: 0, 6: 1, 7: 2, 8: 3, 9: 2, 10: 0, 12: 2 }[n]); }
+const EX = [
+  ['Your octagon', () => mk(true, [[ngon(8, 100, Math.PI/8), 'abcdABCD']], true)],
+  ['Smiley torus', () => { const s = mk(true, [[ngon(4, 110, Math.PI/4), 'BAba']]), arc = (r, a, b, y = 0) => Array.from({ length: 41 }, (_, i) => { const t = a+(b-a)*i/40; return [r*Math.cos(t), y+r*Math.sin(t)]; }); s.strokes = [arc(33, 0, 2*Math.PI), arc(17, .35, Math.PI-.35, 2), [[-9,-15],[-9,-4]], [[9,-15],[9,-4]]].map(pts => [{ p: 1, pts }]); return s; }],
+  ['Long rectangle', () => mk(true, [[[[-150,-25],[150,-25],[150,25],[-150,25]], 'baBA']])],
+  ['Hexagon torus', () => mk(true, [[ngon(6, 100, 0), 'abcABC']])],
+  ['L shape', () => mk(true, [[[[0,0],[1,0],[2,0],[2,1],[1,1],[1,2],[0,2],[0,1]].map(p => p.map(x => x*90)), 'abcBdADC']])],
+  ['Square with a hole', () => { const s = mk(true, [[[[-110,-110],[110,-110],[110,110],[-110,110]], 'baBA'], [[[-38,-38],[38,-38],[38,38],[-38,38]], 'dcDC']]); s.polys[1].hole = 1; return s; }],
+  ['Double pentagon', () => mk(true, [[ngon(5, 72, Math.PI, [-86, 0]), 'abcde'], [ngon(5, 72, 0, [86, 0]), 'ABCDE']])],
+  ['Decagon', () => mk(true, [[ngon(10, 100, 0), 'abcdeABCDE']])],
+  ['12-gon, genus 3', () => regular(3)],
+  ...[4, 5, 6, 7, 8, 9, 10, 12].map(n => [`${4*n}-gon, genus ${n}`, () => regular(n)]),
+  ...[3, 4, 5, 6, 7, 8, 9, 10, 12].map(n => [`Staircase, genus ${n}`, () => stairs(n)]),
+  ...[2, 3, 5, 6, 7, 8, 9, 10, 12].map(n => [`${n} slit squares, genus ${n}`, () => slitSquares(n)]),
+  ['Sphere', () => mk(false, [[ngon(4, 110, Math.PI/4), 'aABb']])],
+  ['Klein bottle', () => mk(false, [[ngon(4, 110, Math.PI/4), 'abAb']])],
+  ['Projective plane', () => mk(false, [[ngon(4, 110, Math.PI/4), 'abab']])],
+  ['Three cross-caps', () => mk(false, [[ngon(6, 100, 0), 'aabbcc']])],
+  ['Blank page', () => ({ straight: S ? S.straight : true, polys: [], strokes: [], fills: [] })]];
+$('ex').innerHTML = '<option value="">Examples</option>'+EX.map((e, i) => `<option value="${i}">${e[0]}</option>`).join('');
+
+/* ---------- holes ----------
+   A shape inside another can be a hole in it: p.hole is the id of the shape it is cut from. The region is the outer
+   shape minus its holes; red lines and fills belong to the outer shape's id. */
+const host = p => p.hole ? poly(p.hole) : p, holesOf = p => S.polys.filter(q => q.hole === p.id), sgn = p => p.hole ? -1 : 1, rim = p => edges().filter(e => e.p === p || e.p.hole === p.id), loopsOf = (p, set = S.polys) => [p.v, ...set.filter(q => q.hole === p.id).map(q => [...q.v].reverse())];
+/* A slit is a hole with two corners: v = [A, B], edge 0 runs A to B and edge 1 back. Both are straight and lie on top of
+   each other; they are only drawn bent, so that each side can be picked and labelled. */
+const BEND = L => Math.min(15, L*.17), arcOf = e => { const a = w2s(e.a), b = w2s(e.b), L = dist(a, b)||1, n = [(b[1]-a[1])/L, -(b[0]-a[0])/L], h = BEND(L); return Array.from({ length: 17 }, (_, i) => { const t = i/16, z = 4*h*t*(1-t); return [a[0]+(b[0]-a[0])*t+n[0]*z, a[1]+(b[1]-a[1])*t+n[1]*z]; }); };
+const inRegion = (p, w) => Topo.inside(p.v, ...w) && !holesOf(p).some(h => Topo.inside(h.v, ...w));
+const crosses = (A, B) => A.some((a, i) => { const b = A[(i+1)%A.length], o = (p, q, r) => (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]); return B.some((c, j) => { const d = B[(j+1)%B.length]; return o(a,b,c)*o(a,b,d) <= 0 && o(c,d,a)*o(c,d,b) <= 0; }); });
+const fits = (h, p) => h.v.every(v => Topo.inside(p.v, ...v)) && !crosses(h.v, p.v) && !holesOf(p).some(q => q !== h && (crosses(h.v, q.v) || Topo.inside(q.v, ...h.v[0]) || Topo.inside(h.v, ...q.v[0])));
+const around = h => h.slit ? null : S.polys.filter(p => p !== h && !p.hole && !holesOf(h).length && fits(h, p)).sort((a, b) => Topo.area2(a.v)-Topo.area2(b.v))[0];
+const valid = () => S.polys.every(p => (p.slit ? dist(...p.v) > 1e-9 : simple(p.v)) && (!p.hole || fits(p, poly(p.hole))));
+
+/* ---------- geometry ---------- */
+const signed = P => Topo.area2(P);
+function simple(P) { const n = P.length, o = (a, b, c) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]); if (signed(P) <= 0) return false; let big = 0; P.forEach((a, i) => big = Math.max(big, dist(a, P[(i+1)%n])));
+  for (let i = 0; i < n; i++) { const a = P[i], b = P[(i+1)%n]; if (dist(a, b) < big*.02) return false;
+    for (let k = 0; k < n; k++) if (k !== i && k !== (i+1)%n && Topo.segDist(P[k], a, b)[0] < big*.012) return false;
+    for (let j = i+2; j < n; j++) { if (i === 0 && j === n-1) continue; const c = P[j], d = P[(j+1)%n]; if (o(a,b,c)*o(a,b,d) < 0 && o(c,d,a)*o(c,d,b) < 0) return false; } } return true; }
+function project(heavy) { // smallest move of the corners that makes every pair a translate (edge vectors v and -v)
+  const idx = new Map(); let n = 0; S.polys.forEach(p => p.v.forEach((_, i) => idx.set(p.id+':'+i, n++))); const X = S.polys.flatMap(p => p.v), w = X.map(() => 1); if (heavy) w[idx.get(heavy)] = 1/400;
+  const rows = [], seen = {}; for (const e of edges()) if (e.l !== null) { const g = sgn(e.p), r = [[idx.get(e.p.id+':'+(e.i+1)%e.p.v.length), g], [idx.get(e.p.id+':'+e.i), -g]]; if (seen[e.l]) rows.push([...seen[e.l], ...r]); else seen[e.l] = r; }
+  const m = rows.length, At = z => { const y = new Float64Array(n); rows.forEach((r, i) => r.forEach(([j, c]) => y[j] += c*z[i])); return y; }, A = y => rows.map(r => r.reduce((s, [j, c]) => s+c*y[j], 0));
+  for (const k of [0, 1]) { const b = A(X.map(p => p[k])); let z = Array(m).fill(0), r = [...b], q = [...r], rr = r.reduce((s, x) => s+x*x, 0); const stop = 1e-20*(1+rr);
+    for (let it = 0; it < 4*m+20 && rr > stop; it++) { const y = At(q); y.forEach((_, j) => y[j] *= w[j]); const Aq = A(y), den = q.reduce((s, x, i) => s+x*Aq[i], 0); if (den < 1e-14*rr) break; const al = rr/den; z = z.map((x, i) => x+al*q[i]); r = r.map((x, i) => x-al*Aq[i]); const n2 = r.reduce((s, x) => s+x*x, 0); q = r.map((x, i) => x+n2/rr*q[i]); rr = n2; }
+    const y = At(z); X.forEach((p, j) => p[k] -= w[j]*y[j]); }
+  return valid(); }
+function mvc(loops, x) { // mean value coordinates over the outline and its holes: carry red lines along when a shape changes
+  const zero = () => loops.map(P => P.map(() => 0)); for (let q = 0; q < loops.length; q++) { const P = loops[q], n = P.length; for (let i = 0; i < n; i++) { const [d, t] = Topo.segDist(x, P[i], P[(i+1)%n]); if (d < 1e-6*(1+dist(P[i], P[(i+1)%n]))) { const w = zero(); w[q][i] = 1-t; w[q][(i+1)%n] = t; return w; } } }
+  let t = 0; const w = loops.map(P => { const n = P.length, s = P.map(p => [p[0]-x[0], p[1]-x[1]]), r = s.map(p => Math.hypot(...p)), tn = s.map((a, i) => { const b = s[(i+1)%n]; return Math.tan(Math.atan2(a[0]*b[1]-a[1]*b[0], a[0]*b[0]+a[1]*b[1])/2); }); return s.map((_, i) => { const v = (tn[mod(i-1, n)]+tn[i])/r[i]; t += v; return v; }); }); return w.map(q => q.map(v => v/t)); }
+function carry(old) { const move = (id, x) => { const a = old.find(p => p.id === id), b = poly(id); if (!a || !b) return x; const A = loopsOf(a, old), B = loopsOf(b); if (A.length !== B.length || A.some((l, i) => l.length !== B[i].length)) return x; const q = [0, 0]; mvc(A, x).forEach((w, l) => w.forEach((c, i) => { q[0] += c*B[l][i][0]; q[1] += c*B[l][i][1]; })); return q; };
+  for (const pc of S.strokes.flat()) pc.pts = pc.pts.map(x => move(pc.p, x)); for (const f of S.fills||[]) f.at = move(f.p, f.at); }
+function trace(id, p, v, from) { // go from p along v; leaving through a paired edge continues from its partner
+  const out = [{ p: id, pts: [p] }]; let left = 1, cur = poly(id), skip = from||''; const K = e => e.p.id+':'+e.i, twin = (e, k) => e.p.slit && k.startsWith(e.p.id+':');
+  for (let hop = 0; hop < 60; hop++) { let bt = left, be = null; for (const e of rim(cur)) { if (K(e) === skip) continue; const [a, b] = e.p.hole ? [e.b, e.a] : [e.a, e.b], ex = b[0]-a[0], ey = b[1]-a[1], den = v[0]*ey-v[1]*ex; if (den <= 1e-12) continue; const t = ((a[0]-p[0])*ey-(a[1]-p[1])*ex)/den, u = ((a[0]-p[0])*v[1]-(a[1]-p[1])*v[0])/den; if (t > -1e-9 && t < bt && u > -1e-9 && u < 1+1e-9 && !(t < 1e-7 && twin(e, skip))) { bt = Math.max(0, t); be = e; } }
+    p = [p[0]+v[0]*bt, p[1]+v[1]*bt]; out[out.length-1].pts.push(p); left -= bt; if (!be) return { out, id: cur.id, p, edge: '', done: true };
+    const q = S.straight && be.l !== null ? partner(be) : null, L = dist(be.a, be.b); if (!q || dist(p, be.a) < 1e-3*L || dist(p, be.b) < 1e-3*L) return { out, id: cur.id, p, edge: K(be), done: false };
+    const to = q.d === be.d ? q.a : q.b; p = [p[0]+to[0]-be.a[0], p[1]+to[1]-be.a[1]]; cur = host(q.p); skip = K(q); out.push({ p: cur.id, pts: [p] }); }
+  return { out, id: cur.id, p, edge: skip, done: true }; }
+
+/* ---------- fills ----------
+   A fill is a seed point. Its region floods up to the red lines, and passes through paired edges, since those are not
+   boundaries on the surface. Each polygon has an N x N raster, positioned relative to its first corner. */
+let N = 512, ras = new Map(), maskVer = 0;
+function rasters() { N = S.polys.filter(p => !p.hole).length < 3 ? 1024 : 512; const m = new Map(), c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d', { willReadFrequently: true });
+  for (const p of S.polys) { if (p.hole) continue; const xs = p.v.map(v => v[0]), ys = p.v.map(v => v[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), k = (N-12)/Math.max(Math.max(...xs)-x0, Math.max(...ys)-y0), X = v => [(v[0]-x0)*k+6, (v[1]-y0)*k+6], trace2 = (P, z) => { x.beginPath(); P.forEach((v, i) => i ? x.lineTo(...X(v)) : x.moveTo(...X(v))); if (z) x.closePath(); };
+    x.clearRect(0, 0, N, N); x.lineCap = x.lineJoin = 'round'; x.lineWidth = 3.4; for (const q of S.strokes.flat()) if (q.p === p.id) { trace2(q.pts); x.stroke(); } const ink = x.getImageData(0, 0, N, N).data;
+    x.clearRect(0, 0, N, N); x.fillStyle = '#fff'; trace2(p.v, true); x.fill(); x.globalCompositeOperation = 'destination-out'; for (const h of holesOf(p)) { trace2(h.v, true); x.fill(); } x.lineWidth = 3; for (const h of holesOf(p)) if (h.slit) { trace2(h.v); x.stroke(); } x.globalCompositeOperation = 'source-over'; const d = x.getImageData(0, 0, N, N).data, free = new Uint8Array(N*N), bar = new Uint8Array(N*N); let n = 0; for (let i = 0; i < N*N; i++) if (ink[i*4+3] > 70) bar[i] = 1; else if (d[i*4+3] > 127) { free[i] = 1; n++; } m.set(p.id, { p, X, k, free, bar, n, off: [x0-p.v[0][0]-6/k, y0-p.v[0][1]-6/k] }); }
+  const pix = (R, a, b, t, g) => { const s = R.X(mixp(a, b, t)), L = dist(a, b)*g, nx = -(b[1]-a[1])/L, ny = (b[0]-a[0])/L; let c = -1; for (const z of [0, .7, 1.4, 2.1]) { c = Math.floor(s[1]+ny*z)*N+Math.floor(s[0]+nx*z); if (R.bar[c]) return -1; } return c; }; // blocked if a red line lies between the edge and the pixel
+  for (const R of m.values()) R.link = new Map(); for (const e of edges()) { const f = e.l !== null && partner(e); if (!f) continue; const A = m.get(host(e.p).id), B = m.get(host(f.p).id), n = Math.ceil(dist(e.a, e.b)*A.k*1.5); for (let i = 1; i < n; i++) { const t = i/n, a = pix(A, e.a, e.b, t, sgn(e.p)), b = pix(B, f.a, f.b, f.d === e.d ? t : 1-t, sgn(f.p)); if (a >= 0 && b >= 0 && A.free[a] && B.free[b]) { if (!A.link.has(a)) A.link.set(a, []); A.link.get(a).push([host(f.p).id, b]); } } }
+  return m; }
+function flood(m, id, i, tag, into) { const R0 = m.get(id); if (!R0 || !R0.free[i] || into.get(id)[i]) return 0; const st = [[id, i]]; into.get(id)[i] = tag; let n = 0; // scan by polygon, hopping through links
+  while (st.length) { const [pid, s] = st.pop(), R = m.get(pid), M = into.get(pid), q = [s]; while (q.length) { const c = q.pop(); n++; for (const d of [c-1, c+1, c-N, c+N]) if (R.free[d] && !M[d]) { M[d] = tag; q.push(d); } const L = R.link.get(c); if (L) for (const [o, d] of L) if (!into.get(o)[d]) { into.get(o)[d] = tag; st.push([o, d]); } } }
+  return n; }
+const pixelAt = (R, w) => { const s = R.X(w), c = Math.floor(s[1])*N+Math.floor(s[0]); if (R.free[c]) return c; for (let r = 1; r < 6; r++) for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (R.free[c+y*N+x]) return c+y*N+x; return -1; };
+const whole = (m, id) => { const g = groups().find(q => q.some(p => p.id === id)); return g.reduce((s, p) => s+(p.hole ? 0 : m.get(p.id).n), 0); };
+function refill(split) { // recompute every fill; with split, regions cut in two by a new line stay filled
+  S.fills = S.fills||[]; const old = ras, m = rasters(), into = new Map([...m.keys()].map(k => [k, new Uint8Array(N*N)])); let tag = 0;
+  S.fills = S.fills.filter(f => { const R = m.get(f.p); if (!R) return false; const c = pixelAt(R, f.at); if (c < 0) return !!f.at3; if (into.get(f.p)[c]) return !!f.at3; const n = flood(m, f.p, c, ++tag, into); if (n > whole(m, f.p)*.985) { into.forEach(M => { for (let i = 0; i < M.length; i++) if (M[i] === tag) M[i] = 0; }); return !!f.at3; } return true; });
+  if (split) for (const [id, R] of m) { const O = old.get(id); if (!O || O.free.length !== N*N || !O.fill || !S.fills.length) continue; for (let i = 0; i < N*N; i++) if (O.core[i] && R.free[i] && !into.get(id)[i]) { const n = flood(m, id, i, ++tag, into); if (n > 60) S.fills.push({ p: id, at: [(i%N+.5)/R.k+R.off[0]+R.p.v[0][0], (Math.floor(i/N)+.5)/R.k+R.off[1]+R.p.v[0][1]] }); } }
+  for (const [id, R] of m) { R.core = into.get(id); R.fill = false; let a = R.core.map(v => v ? 1 : 0); if (a.some(Boolean)) { R.fill = true; for (let s = 0; s < 3; s++) { const b = a.slice(); for (let i = N; i < N*N-N; i++) if (!a[i] && (a[i-1]||a[i+1]||a[i-N]||a[i+N])) b[i] = 1; a = b; } // grow to meet the middle of the line
+      { const pass = (s, d) => { for (let i = d*2; i < N*N-d*2; i++) d1[i] = (s[i-2*d]+s[i-d]+s[i]+s[i+d]+s[i+2*d])/5; }; let d1 = new Uint8Array(N*N), src = a.map(v => v*255); for (const d of [1, N, 1, N]) { d1 = new Uint8Array(N*N); pass(src, d); src = d1; } R.mask = src; } const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), im = x.createImageData(N, N); for (let i = 0; i < N*N; i++) if (a[i]) { im.data[i*4] = 240; im.data[i*4+1] = 50; im.data[i*4+2] = 40; im.data[i*4+3] = 150; } x.putImageData(im, 0, 0); R.img = c; } }
+  ras = m; maskVer++; loadFills(); }
+function toggleFill(w, id) { const p = id ? poly(id) : polyAt(w); if (!p) return say('Tap inside a closed red shape.', true); const R = ras.get(p.id), c = pixelAt(R, w), before = snapState(); if (c < 0) return;
+  if (R.core[c]) { const t = R.core[c]; S.fills = S.fills.filter(f => { const r = ras.get(f.p), q = pixelAt(r, f.at); return q < 0 || r.core[q] !== t; }); refill(); }
+  else { S.fills.push({ p: p.id, at: [...w] }); const n = S.fills.length; refill(); if (S.fills.length < n) { say('That area isn’t closed off. Check for gaps in the red.', true); return draw(); } }
+  undo.push(before); redo = []; changed(true); say('Tap a filled shape again to empty it.'); paint(); }
+
+/* ---------- editing ---------- */
+const snapState = () => JSON.stringify({ ...S, open }), restore = s => { const { open: o, ...rest } = JSON.parse(s); S = rest; S.strokes = S.strokes||[]; S.fills = S.fills||[]; open = o||null; }, step = before => { undo.push(before); redo = []; $('undo').disabled = false; $('redo').disabled = true; }, commit = before => { undo.push(before); if (undo.length > 80) undo.shift(); redo = []; changed(); };
+function changed(quiet) { $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; $('straight').setAttribute('aria-checked', S.straight); $('straight').lastChild.textContent = S.straight ? 'on' : 'off'; $('menu').hidden = true; if (!quiet) refill(); try { localStorage.setItem('gluing-pad', snapState()); } catch {} draw(); if (!quiet) rebuild(); }
+function say(t, bad) { $('hint').textContent = t; $('hint').className = bad ? 'bad' : ''; }
+const HINT = { draw: 'Draw polygon: draw a shape in one stroke, or line by line. End at the first dot to close it.', add: 'Add vertex: tap an edge. Drag vertices to move them.', pair: 'Pair: tap two edges. Tap a paired edge to change it.', slit: 'Slit: drag a segment inside a shape, then pair its two sides.', red: 'Red: draw inside a polygon.', move: 'Move: drag a vertex or a whole polygon. Pinch to zoom.', erase: 'Erase: tap a red line, a fill, a vertex, or a whole polygon.' };
+const marks = () => { for (const k of Object.keys(HINT)) if (k !== 'red') $('t-'+k).setAttribute('aria-pressed', k === tool); for (const k of ['free', 'line', 'fill']) $('r-'+k).setAttribute('aria-pressed', tool === 'red' && k === redMode); };
+function setTool(t) { if (t === 'slit' && open && open.length > 1) { if (open.length === 2) return makeSlit(...open); open = null; } tool = t; sel = null; open = t === 'draw' ? open : null; marks(); $('menu').hidden = true; say(t === 'red' ? redHint() : HINT[t]); draw(); }
+const unpairLabel = l => { if (l === null) return; S.polys.forEach(p => p.l.forEach((x, i) => { if (x === l) p.l[i] = null; })); };
+function pairEdges(a, b) { const before = snapState(), old = copy(S.polys); unpairLabel(b.l); unpairLabel(a.l);
+  if (S.straight) { const k = sgn(a.p)*sgn(b.p), u = [a.b[0]-a.a[0], a.b[1]-a.a[1]], v = [k*(b.a[0]-b.b[0]), k*(b.a[1]-b.b[1])]; if (u[0]*v[0]+u[1]*v[1] < -.17*Math.hypot(...u)*Math.hypot(...v)) { restore(before); say('Those two edges have the shape on the same side, so one can’t slide onto the other. Turn off Straight edges to glue them.', true); return draw(); } }
+  const l = newLabel(); a.p.l[a.i] = b.p.l[b.i] = l; a.p.d[a.i] = 1; b.p.d[b.i] = -sgn(a.p)*sgn(b.p);
+  if (S.straight && !project()) { restore(before); say('Making those parallel would make a shape cross itself. Move some vertices first.', true); return draw(); }
+  carry(old); commit(before); const left = edges().filter(e => e.l === null).length; say(left ? `Paired. ${left} edge${left > 1 ? 's' : ''} left.` : 'All edges paired.'); }
+function addVertex(e, t) { const before = snapState(), ins = (p, i, t, l1, l2) => { p.v.splice(i+1, 0, mixp(p.v[i], p.v[(i+1)%p.v.length], t)); p.l.splice(i, 1, l1, l2); p.d.splice(i, 1, p.d[i], p.d[i]); };
+  if (e.l === null) ins(e.p, e.i, t, null, null); else { const l = e.l, L = newLabel(), s = e.d > 0 ? t : 1-t; for (let k = 0; k < 2; k++) { const f = edges().filter(x => x.l === l && !x.p.done?.[x.i]).find(x => k === 0 ? x.p === e.p && x.i === e.i : true); if (f.d > 0) ins(f.p, f.i, s, -1, -2); else ins(f.p, f.i, 1-s, -2, -1); } S.polys.forEach(p => p.l = p.l.map(x => x === -1 ? l : x === -2 ? L : x)); }
+  commit(before); }
+let asked = null; function offerHole(p) { const q = p.hole ? poly(p.hole) : around(p); if (!q) return; asked = p.id; for (const k of ['flip', 'unpair']) $(k).hidden = true; $('mkhole').hidden = !!p.hole; $('mksep').hidden = false; $('mksep').textContent = p.hole ? 'Make it a separate shape' : 'Keep it separate'; $('menu').hidden = false; const xs = p.v.map(v => w2s(v)[0]), y = Math.max(...p.v.map(v => w2s(v)[1])), hw = $('menu').offsetWidth/2+4; $('menu').style.left = Math.max(hw, Math.min(W-hw, (Math.min(...xs)+Math.max(...xs))/2))+'px'; $('menu').style.top = Math.max(4, Math.min(H-56, y+10))+'px'; say(p.hole ? 'This shape is a hole.' : 'This shape is inside another one.'); }
+function setHole(id, on) { const p = poly(id), q = around(p); $('menu').hidden = true; if (!!p.hole === on) return say(HINT[tool]); const b = snapState(); edges().forEach(e => { const f = e.p === p && e.l !== null && partner(e); if (f && f.p !== p) unpairLabel(e.l); }); p.hole = on ? q.id : undefined; if (on) S.strokes = S.strokes.map(st => st.filter(s => s.p !== q.id || s.pts.every(x => !Topo.inside(p.v, ...x)))).filter(st => st.length); commit(b); say(on ? 'Cut out. Pair the edges of the hole too.' : 'Now a separate shape.'); }
+function makeSlit(a, b) { const p = S.polys.filter(q => !q.hole && inRegion(q, a) && inRegion(q, b)).sort((x, y) => signed(x.v)-signed(y.v))[0], h = { id: newId(), v: [[...a], [...b]], l: [null, null], d: [1, 1], hole: p && p.id, slit: true }, before = snapState(); open = null; if (dist(a, b)*view.k < 18) { say('Drag a longer segment for the slit.', true); return draw(); } if (!p || !fits(h, p)) { say('A slit has to lie inside one shape, without touching its edges or another slit.', true); return draw(); }
+  S.polys.push(h); // cut red lines that cross it, so they can leave through its sides
+  S.strokes = S.strokes.map(st => st.flatMap(q => { q = { p: q.p, pts: q.pts }; if (q.p !== p.id) return [q]; const out = [{ p: q.p, pts: [q.pts[0]] }]; for (let i = 1; i < q.pts.length; i++) { const c = q.pts[i-1], d = q.pts[i], ex = b[0]-a[0], ey = b[1]-a[1], den = (d[0]-c[0])*ey-(d[1]-c[1])*ex; if (Math.abs(den) > 1e-12) { const t = ((a[0]-c[0])*ey-(a[1]-c[1])*ex)/den, w = ((a[0]-c[0])*(d[1]-c[1])-(a[1]-c[1])*(d[0]-c[0]))/den; if (t > 0 && t < 1 && w > 0 && w < 1) { const x = mixp(c, d, t); out[out.length-1].pts.push(x); out.push({ p: q.p, pts: [[...x]] }); } } out[out.length-1].pts.push(d); } return out; }));
+  commit(before); setTool('pair'); say('Slit made. Pair each side with another edge.'); }
+function closePath(P) { P = P.map(p => [...p]); if (signed(P) < 0) P.reverse(); return P; }
+function rdp(P, eps) { if (P.length < 3) return P; let m = 0, k = 0; const a = P[0], b = P[P.length-1]; for (let i = 1; i < P.length-1; i++) { const d = dist(a, b) < 1e-9 ? dist(P[i], a) : Topo.segDist(P[i], a, b)[0]; if (d > m) { m = d; k = i; } } return m > eps ? [...rdp(P.slice(0, k+1), eps).slice(0, -1), ...rdp(P.slice(k), eps)] : [a, b]; }
+function finishDraw(pts) { // pts: full path so far in world units
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), size = Math.hypot(Math.max(...xs)-Math.min(...xs), Math.max(...ys)-Math.min(...ys)), px = 1/view.k; let P = rdp(pts, Math.max(size*.045, 5*px));
+  if (P.length > 3 && dist(P[0], P[P.length-1]) < Math.max(30*px, size*.14)) { P.pop(); 
+    const tidy = () => { const n = P.length; if (n <= 3) return false; const j = P.findIndex((p, i) => { const a = P[mod(i-1, n)], b = P[(i+1)%n]; const u = Math.atan2(p[1]-a[1], p[0]-a[0]), v = Math.atan2(b[1]-p[1], b[0]-p[0]); return dist(p, a) < size*.07 || Math.abs(Math.atan2(Math.sin(v-u), Math.cos(v-u))) < .2; }); if (j < 0) return false; P.splice(j, 1); return true; }; while (tidy());
+    P = closePath(P); const before = snapState(); open = null; if (!simple(P)) { say('That outline crosses itself. Try again with one loop.', true); return draw(); }
+    const n = P.length; S.polys.push({ id: newId(), v: P, l: Array(n).fill(null), d: Array(n).fill(1) }); commit(before); const nw = S.polys[S.polys.length-1]; if (around(nw)) offerHole(nw); else say(`${n} edges. Draw another shape, add vertices, or pair edges.`); }
+  else { step(snapState()); open = P; say(P.length === 2 ? 'Carry on to make a shape, or press the slit tool to turn this into a slit.' : 'Carry on from the last dot, and end at the first one.'); draw(); } }
+
+/* ---------- pad: drawing ---------- */
+const pad = $('pad'); let cx = pad.getContext('2d'), W = 1, H = 1, paper = 0;
+const w2s = p => [p[0]*view.k+view.x, p[1]*view.k+view.y], s2w = p => [(p[0]-view.x)/view.k, (p[1]-view.y)/view.k];
+function fit() { const P = S.polys.flatMap(p => p.v); if (!P.length) { view = { k: 1, x: W/2, y: H/2 }; return; } const x = P.map(p => p[0]), y = P.map(p => p[1]), a = Math.min(...x), b = Math.max(...x), c = Math.min(...y), d = Math.max(...y), L = 100, k = Math.min((W-L-52)/(b-a), (H-104)/(d-c)); view = { k, x: L+(W-L-8)/2-k*(a+b)/2, y: (H-20)/2-k*(c+d)/2 }; }
+function path(P, close) { cx.beginPath(); P.forEach((p, i) => { const s = w2s(p); i ? cx.lineTo(...s) : cx.moveTo(...s); }); if (close) cx.closePath(); }
+const dot = (p, r, f) => { const s = w2s(p); cx.beginPath(); cx.arc(s[0], s[1], r, 0, 7); cx.fillStyle = f; cx.fill(); };
+function draw() { const dpr = paper||devicePixelRatio||1; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, W, H); cx.lineCap = cx.lineJoin = 'round';
+  const area = p => { cx.beginPath(); for (const L of loopsOf(p)) { L.forEach((q, i) => { const s = w2s(q); i ? cx.lineTo(...s) : cx.moveTo(...s); }); cx.closePath(); } }; for (const p of S.polys) if (!p.hole) { area(p); cx.fillStyle = TINT; cx.fill('evenodd'); }
+  for (const p of S.polys) { const R = ras.get(p.id); if (!R || !R.fill) continue; const a = w2s([p.v[0][0]+R.off[0], p.v[0][1]+R.off[1]]); cx.save(); area(p); cx.clip('evenodd'); cx.drawImage(R.img, a[0], a[1], N/R.k*view.k, N/R.k*view.k); cx.restore(); }
+  const reds = [...S.strokes, ...(live && live.st ? [live.st] : [])]; cx.strokeStyle = RED; cx.lineWidth = 1.5; for (const st of reds) for (const pc of st) { path(pc.pts); cx.stroke(); }
+  for (const p of S.polys) if (p.slit) { cx.beginPath(); edges().filter(e => e.p === p).flatMap(arcOf).forEach((q, i) => i ? cx.lineTo(...q) : cx.moveTo(...q)); cx.closePath(); cx.fillStyle = BG; cx.fill(); }
+  for (const e of edges()) { const c = colour(e.l), on = sel && sel.p === e.p.id && sel.i === e.i, a = w2s(e.a), b = w2s(e.b), L = dist(a, b), u = [(b[0]-a[0])/L, (b[1]-a[1])/L], bend = e.p.slit ? BEND(L) : 0, m = mixp(a, b, .5), line = () => { if (!bend) return path([e.a, e.b]); cx.beginPath(); arcOf(e).forEach((q, i) => i ? cx.lineTo(...q) : cx.moveTo(...q)); }; m[0] += u[1]*bend; m[1] -= u[0]*bend;
+    if (on || sel && sel.l !== null && sel.l === e.l) { line(); cx.strokeStyle = GLOW; cx.lineWidth = 9; cx.stroke(); }
+    line(); cx.strokeStyle = c; cx.lineWidth = 1.7; cx.stroke();
+    if (e.l !== null) { const s = e.d; cx.beginPath(); cx.moveTo(m[0]-s*u[0]*4-u[1]*4.5, m[1]-s*u[1]*4+u[0]*4.5); cx.lineTo(m[0]+s*u[0]*4, m[1]+s*u[1]*4); cx.lineTo(m[0]-s*u[0]*4+u[1]*4.5, m[1]-s*u[1]*4-u[0]*4.5); cx.lineWidth = 1.5; cx.stroke();
+      cx.fillStyle = c; cx.font = 'italic 21px KaTeX_Math,"Latin Modern Math",Georgia,serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(letter(e.l), m[0]+u[1]*(bend ? 14 : 18), m[1]-u[0]*(bend ? 14 : 18)); } }
+  for (const p of S.polys) for (const v of p.v) dot(v, paper || tool === 'red' ? 2.4 : 3.8, YEL);
+  if (!S.straight && !paper) for (const g of ghosts()) { const s = w2s(g.q); cx.beginPath(); cx.arc(s[0], s[1], 7, 0, 7); cx.strokeStyle = RED; cx.lineWidth = 2; cx.stroke(); }
+  if (!paper && (open || live && live.pts)) { const P = [...(open||[]), ...(live && live.pts||[])]; path(P); cx.strokeStyle = YEL; cx.lineWidth = 1.7; cx.stroke(); (open||P.slice(0, 1)).forEach(p => dot(p, 3.8, YEL)); if (P.length > 2) { const s = w2s(P[0]); cx.beginPath(); cx.arc(s[0], s[1], 13, 0, 7); cx.strokeStyle = YEL; cx.lineWidth = 2; cx.stroke(); } } }
+function ghosts() { const out = [], E = edges(); for (const st of S.strokes) for (const pc of st) for (const x of [pc.pts[0], pc.pts[pc.pts.length-1]]) for (const e of E) { if (host(e.p).id !== pc.p || e.l === null) continue; const [d, t] = Topo.segDist(x, e.a, e.b); if (d > .5/view.k || t < .02 || t > .98) continue; const f = partner(e); if (f) out.push({ p: host(f.p).id, q: mixp(f.a, f.b, f.d === e.d ? t : 1-t) }); } return out; }
+
+/* ---------- pad: pointers ---------- */
+const near = (s, r = 24) => { let b = null, bd = r; for (const p of S.polys) p.v.forEach((v, i) => { const d = dist(w2s(v), s); if (d < bd) { bd = d; b = { p, i }; } }); return b; };
+const nearEdge = (s, r = 26) => { let b = null, bd = r; for (const e of edges()) { let [d, t] = Topo.segDist(s, w2s(e.a), w2s(e.b)); if (e.p.slit) { const A = arcOf(e); d = 1e9; for (let i = 1; i < A.length; i++) d = Math.min(d, Topo.segDist(s, A[i-1], A[i])[0]); } if (d < bd) { bd = d; b = { e, t }; } } return b; };
+const polyAt = w => [...S.polys].reverse().find(p => !p.hole && inRegion(p, w)), shapeAt = w => [...S.polys].reverse().sort((a, b) => signed(a.v)-signed(b.v)).find(p => Topo.inside(p.v, ...w));
+const ptr = new Map(); let g = null; const loc = e => { const r = pad.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top]; };
+function snapRed(id, w) { const p = poly(id), r = 15/view.k, c = [...loopsOf(p).flat(), ...S.strokes.flat().filter(q => q.p === id).flatMap(q => [q.pts[0], q.pts[q.pts.length-1]]), ...(S.straight ? [] : ghosts().filter(q => q.p === id).map(q => q.q))]; let b = null, bd = r; for (const q of c) { const d = dist(q, w); if (d < bd) { bd = d; b = q; } } return b && [...b]; }
+pad.addEventListener('pointerdown', e => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch {} const s = loc(e), w = s2w(s); ptr.set(e.pointerId, s); $('menu').hidden = true;
+  if (ptr.size === 2) { if (g && g.before && g.moved) { restore(g.before); } live = null; const [a, b] = [...ptr.values()]; g = { type: 'pinch', d: dist(a, b), m: mixp(a, b, .5), v: { ...view } }; return draw(); }
+  if (ptr.size > 2) return;
+  if (tool === 'draw') { live = { pts: [w] }; const back = !!open && open.length > 1 && dist(open[open.length-1], w) > 45/view.k && dist(open[0], w) < 26/view.k; g = { type: 'draw', s, back }; return draw(); }
+  if (tool === 'slit') { live = { pts: [w], slit: true }; g = { type: 'slit', s }; return draw(); }
+  if (tool === 'red' && redMode === 'fill') { g = { type: 'tap', s }; return; }
+  if (tool === 'red') { let p = polyAt(w); if (!p) { const v = near(s, 20)||nearEdge(s, 18); p = v && host(v.p||v.e.p); } if (!p) { say(S.polys.length ? 'Start the red line inside a polygon.' : 'Draw a yellow polygon first.', true); return; }
+    let a = snapRed(p.id, w); if (!a) { a = w; if (!inRegion(p, w)) { let bd = 1e9; for (const e of rim(p)) { const [d, t] = Topo.segDist(w, e.a, e.b); if (d < bd) { bd = d; a = mixp(e.a, e.b, t); } } } }
+    live = { st: [{ p: p.id, pts: [a] }], id: p.id, cur: a, w, start: a, sid: p.id, edge: '' }; g = { type: 'red', s }; return draw(); }
+  if (tool === 'move' || tool === 'add') { const v = near(s); if (v) { g = { type: 'vertex', p: v.p.id, i: v.i, before: snapState(), old: copy(S.polys), s, off: [v.p.v[v.i][0]-w[0], v.p.v[v.i][1]-w[1]] }; return; } }
+  if (tool === 'move') { const ne = nearEdge(s, 20), p = ne && ne.e.p.slit ? ne.e.p : shapeAt(w); g = p ? { type: 'poly', p: p.id, before: snapState(), old: copy(S.polys), w, s } : { type: 'pan', s, v: { ...view } }; return; }
+  g = { type: 'tap', s }; });
+pad.addEventListener('pointermove', e => { if (!ptr.has(e.pointerId)) return; const s = loc(e), w = s2w(s); ptr.set(e.pointerId, s); if (!g) return;
+  if (g.type === 'pinch') { const [a, b] = [...ptr.values()]; if (!b) return; const k = Math.min(20, Math.max(.05, dist(a, b)/g.d)), m = mixp(a, b, .5); view = { k: g.v.k*k, x: m[0]-(g.m[0]-g.v.x)*k, y: m[1]-(g.m[1]-g.v.y)*k }; return draw(); }
+  if (g.type === 'slit') { live.pts = [live.pts[0], w]; return draw(); }
+  if (g.type === 'draw') { if (dist(w2s(live.pts[live.pts.length-1]), s) > 3) live.pts.push(w); return draw(); }
+  if (g.type === 'red') { if (redMode === 'line') { const r = trace(live.sid, live.start, [w[0]-live.w[0], w[1]-live.w[1]]); live.st = r.out; live.id = r.id; live.cur = r.p; }
+      else { if (live.stop) { if (S.straight || !inRegion(poly(live.id), w)) return; live.st.push({ p: live.id, pts: [w] }); live.cur = w; live.last = w; live.edge = ''; live.stop = false; return; }
+        const l = live.last||live.w, v = [w[0]-l[0], w[1]-l[1]]; if (Math.hypot(...v)*view.k < 2.5) return; const r = trace(live.id, live.cur, v, live.edge); live.st[live.st.length-1].pts.push(...r.out[0].pts.slice(1)); live.st.push(...r.out.slice(1)); live.id = r.id; live.cur = r.p; live.last = w; live.edge = ''; live.stop = !r.done; }
+    draw(); return mapLive(); }
+  if (!g.moved && dist(g.s, s) < 5) return; g.moved = true;
+  if (g.type === 'vertex') { const p = poly(g.p), keep = copy(S); p.v[g.i] = [w[0]+g.off[0], w[1]+g.off[1]]; if (!(S.straight ? project(g.p+':'+g.i) : valid())) S = keep; return draw(); }
+  if (g.type === 'poly') { const d = [w[0]-g.w[0], w[1]-g.w[1]]; g.w = w; const P = poly(g.p), keep = copy(S); for (const q of [P, ...holesOf(P)]) q.v.forEach(v => { v[0] += d[0]; v[1] += d[1]; }); if (P.hole) { if (!valid()) S = keep; } else { S.strokes.flat().filter(q => q.p === g.p).forEach(q => q.pts = q.pts.map(x => [x[0]+d[0], x[1]+d[1]])); (S.fills||[]).filter(f => f.p === g.p).forEach(f => { f.at = [f.at[0]+d[0], f.at[1]+d[1]]; }); } return draw(); }
+  if (g.type === 'pan') { view.x = g.v.x+s[0]-g.s[0]; view.y = g.v.y+s[1]-g.s[1]; draw(); } });
+// Even out a hand-drawn line: resample it at equal steps, then average neighbours. Ends stay put; a loop is smoothed all round.
+function smooth(P, ds, its, loop) { const k = P[0].length, D = (a, b) => Math.hypot(...a.map((x, i) => x-b[i])); let L = 0; for (let i = 1; i < P.length; i++) L += D(P[i-1], P[i]); const n = Math.min(4000, Math.max(8, Math.round(L/ds))); if (P.length < 3 || !L) return P; let Q = [P[0].slice()], at = 0, i = 1; for (let j = 1; j < n; j++) { const t = L*j/n; while (i < P.length-1 && at+D(P[i-1], P[i]) < t) at += D(P[i-1], P[i++]); const h = D(P[i-1], P[i])||1, f = Math.min(1, (t-at)/h); Q.push(P[i-1].map((x, c) => x+(P[i][c]-x)*f)); } if (!loop) Q.push(P[P.length-1].slice());
+  for (let r = 0; r < its; r++) { const O = Q, m = O.length; Q = O.map((q, j) => !loop && (j === 0 || j === m-1) ? q : q.map((x, c) => x/2+(O[(j+m-1)%m][c]+O[(j+1)%m][c])/4)); } if (loop) Q.push(Q[0].slice()); return Q; }
+function commitRed(st, before, eps) { S.strokes.push(st.map(q => ({ p: q.p, pts: q.pts.length > 3 ? rdp(q.pts, eps) : q.pts }))); undo.push(before); redo = []; refill(true); changed(true); mapAll(); }
+function up(e) { if (!ptr.has(e.pointerId)) return; const s = ptr.get(e.pointerId), w = s2w(s); ptr.delete(e.pointerId); const G = g; g = null; if (!G || G.type === 'pinch') { live = null; return draw(); }
+  if (G.type === 'slit') { const q = live.pts; live = null; return q.length === 2 ? makeSlit(...q) : draw(); }
+  if (G.type === 'draw') { const pts = live.pts; live = null; if (pts.length < 3 && dist(w2s(pts[0]), s) < 8) { if (open && open.length > 2 && dist(w2s(open[0]), s) < 26) return finishDraw([...open, open[0]]); step(snapState()); open = [...(open||[]), pts[0]]; say(open.length > 2 ? 'Tap the first dot to close the shape.' : 'Tap to place the next vertex.'); return draw(); } return finishDraw([...(G.back ? [...open].reverse() : open||[]), ...pts]); }
+  if (G.type === 'red') { const L = live; live = null; let st = L.st.filter(q => q.pts.length > 1); if (!st.length) { liveLines = null; return draw(); } const before = snapState(), z = st[st.length-1], q = redMode === 'line' && st.length > 1 ? null : snapRed(z.p, z.pts[z.pts.length-1]); if (q && z.pts.length > 1 && dist(q, z.pts[0]) > 1e-6) { z.pts[z.pts.length-1] = q; }
+    if (redMode === 'free') { const one = st.length === 1 && st[0].pts.length > 12 && dist(st[0].pts[0], st[0].pts[st[0].pts.length-1]) < 1e-6; st = st.map(q => ({ p: q.p, pts: smooth(q.pts, 3/view.k, 5, one) })); }
+    return commitRed(st, before, .12/view.k); }
+  if (G.moved && (G.type === 'vertex' || G.type === 'poly')) { if (G.type === 'vertex' || poly(G.p).hole) { carry(G.old); return commit(G.before); } undo.push(G.before); redo = []; return S.polys.length && changed(); }
+  if (G.type === 'poly' && tool === 'move') { const p = poly(G.p); if (!p.slit && (p.hole || around(p))) return offerHole(p); }
+  if (G.type === 'tap' || G.type === 'vertex') tap(s, w); }
+pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+pad.addEventListener('wheel', e => { e.preventDefault(); const s = loc(e), k = Math.exp(-e.deltaY*.0015); view = { k: view.k*k, x: s[0]-(s[0]-view.x)*k, y: s[1]-(s[1]-view.y)*k }; draw(); }, { passive: false });
+function tap(s, w) { const E = nearEdge(s); if (tool === 'red') return toggleFill(w);
+  if (tool === 'add') { if (E && (E.e.p.slit || E.e.l !== null && partner(E.e).p.slit)) return say('A slit’s sides stay whole, so they can’t take extra vertices.', true); if (E && E.t > .04 && E.t < .96) addVertex(E.e, E.t); else if (!E) say('Tap on an edge to add a vertex.', true); return; }
+  if (tool === 'pair') { if (!E) { sel = null; return draw(); } const e = E.e; if (sel && sel.l === null && !(sel.p === e.p.id && sel.i === e.i)) { const a = edges().find(x => x.p.id === sel.p && x.i === sel.i); sel = null; return pairEdges(a, e); }
+    if (sel && sel.p === e.p.id && sel.i === e.i) { sel = null; say(HINT.pair); return draw(); } sel = { p: e.p.id, i: e.i, l: e.l }; if (e.l !== null) { const m = w2s(mixp(e.a, e.b, .5)); $('flip').hidden = S.straight; $('unpair').hidden = false; $('mkhole').hidden = $('mksep').hidden = true; $('menu').hidden = false; $('menu').style.left = Math.max(100, Math.min(W-100, m[0]))+'px'; $('menu').style.top = Math.max(4, Math.min(H-56, m[1]+16))+'px'; say(`Edge ${letter(e.l)}`); } else say('Now tap the edge it glues to.'); return draw(); }
+  if (tool === 'erase') { const before = snapState(); let bi = -1, bd = 16; S.strokes.forEach((st, i) => st.forEach(q => { for (let k = 1; k < q.pts.length; k++) { const d = Topo.segDist(s, w2s(q.pts[k-1]), w2s(q.pts[k]))[0]; if (d < bd) { bd = d; bi = i; } } })); const v = near(s, 16);
+    if (v && (bi < 0 || S.strokes.length === 0 || dist(w2s(v.p.v[v.i]), s) < 9)) { const { p, i } = v, n = p.v.length; if (n > 3) { const old = copy(S), h = mod(i-1, n); unpairLabel(p.l[h]); unpairLabel(p.l[i]); p.v.splice(i, 1); p.l.splice(i, 1); p.d.splice(i, 1); p.l[mod(h, n-1)] = null; S.strokes = S.strokes.map(st => st.filter(q => q.p !== p.id || q.pts.every(x => Topo.inside(p.v, ...x)))).filter(st => st.length); if (!valid()) { S = old; return say('Removing that vertex would make the shape cross itself.', true); } return commit(before); } }
+    else if (bi >= 0) { S.strokes.splice(bi, 1); undo.push(before); redo = []; refill(); changed(true); return mapAll(); }
+    const sl = E && E.e.p.slit && !v ? E.e.p : null, fp = polyAt(w); if (fp && !v && !sl) { const R = ras.get(fp.id), c = pixelAt(R, w); if (c >= 0 && R.core[c]) return toggleFill(w); }
+    const p = v ? v.p : sl || shapeAt(w);
+    if (p) { S.fills = S.fills.filter(f => f.p !== p.id); p.l.forEach(unpairLabel); S.polys = S.polys.filter(q => q !== p); S.polys.forEach(q => { if (q.hole === p.id) q.hole = undefined; }); S.strokes = S.strokes.map(st => st.filter(q => q.p !== p.id)).filter(st => st.length); commit(before); } } }
+
+/* ---------- buttons ---------- */
+for (const k of Object.keys(HINT)) if (k !== 'red') $('t-'+k).onclick = () => setTool(k);
+const redHint = () => redMode === 'fill' ? 'Fill: tap inside a closed red shape.' : S.straight ? 'Red: lines continue through paired edges.' : HINT.red;
+for (const k of ['free', 'line', 'fill']) $('r-'+k).onclick = () => { redMode = k; setTool('red'); };
+$('r-clear').onclick = () => { if (!S.strokes.length && !S.fills.length) return; const b = snapState(); S.strokes = []; S.fills = []; refill(); undo.push(b); redo = []; changed(true); mapAll(); };
+$('unpair').onclick = () => { const b = snapState(); unpairLabel(sel.l); sel = null; commit(b); say('Unpaired.'); };
+$('mkhole').onclick = () => setHole(asked, true); $('mksep').onclick = () => setHole(asked, false);
+$('flip').onclick = () => { const b = snapState(), e = edges().find(x => x.p.id === sel.p && x.i === sel.i); e.p.d[e.i] *= -1; sel = null; commit(b); };
+$('straight').onclick = () => { const b = snapState(), old = copy(S.polys); S.straight = !S.straight;
+  if (S.straight) { let drop = 0; for (const e of edges()) { const f = e.l !== null && partner(e); if (!f || e.p.id*1e3+e.i > f.p.id*1e3+f.i) continue; const u = [e.b[0]-e.a[0], e.b[1]-e.a[1]], k = sgn(e.p)*sgn(f.p), v = [k*(f.a[0]-f.b[0]), k*(f.a[1]-f.b[1])]; if (e.d === k*f.d || u[0]*v[0]+u[1]*v[1] < -.17*Math.hypot(...u)*Math.hypot(...v)) { unpairLabel(e.l); drop++; } }
+    if (!project()) { restore(b); say('These pairs can’t all be made translates of each other. Unpair some first.', true); return draw(); } carry(old); commit(b); say(drop ? `Straight edges on. ${drop} pair${drop > 1 ? 's' : ''} that can’t be translates came apart.` : 'Straight edges on: every pair is a translate.'); }
+  else { commit(b); say('Straight edges off: pair any two edges, and flip arrows from Pair.'); } };
+const jump = (from, to) => { if (!from.length) return; to.push(snapState()); restore(from.pop()); sel = null; live = null; if (open && tool !== 'draw') { const o = open; setTool('draw'); open = o; } changed(); say(open ? HINT.draw : tool === 'red' ? redHint() : HINT[tool]); };
+$('undo').onclick = () => jump(undo, redo);
+$('redo').onclick = () => jump(redo, undo);
+$('ex').onchange = e => { const v = e.target.value; e.target.value = ''; if (v === '') return; const b = snapState(); S = EX[v][1](); sel = open = null; scene.zoom = 1; scene.pan = [0, 0]; fit(); commit(b); if (!S.polys.length) setTool('draw'); else setTool(tool); };
+addEventListener('keydown', e => { if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } });
+
+{ const box = $('box'), grip = $('grip'); let o = null; const put = (x, y) => { box.style.left = Math.max(0, Math.min(W-box.offsetWidth, x))+'px'; const t = Math.max(0, Math.min(H-120, y)); box.style.top = t+'px'; box.style.maxHeight = Math.max(110, H-t-8)+'px'; };
+  grip.addEventListener('pointerdown', e => { e.preventDefault(); try { grip.setPointerCapture(e.pointerId); } catch {} o = [e.clientX-box.offsetLeft, e.clientY-box.offsetTop]; }); grip.addEventListener('pointermove', e => { if (o) put(e.clientX-o[0], e.clientY-o[1]); }); for (const t of ['pointerup', 'pointercancel']) grip.addEventListener(t, () => { o = null; });
+  addEventListener('resize', () => setTimeout(() => put(box.offsetLeft, box.offsetTop), 60)); }
+
+/* ---------- worker ---------- */
+let post; { const src = $('engine').textContent; const reply = m => m.type === 'built' ? onBuilt(m) : m.type === 'skinned' ? onSkin(m) : m.type === 'flooded' ? onFlood(m) : onMapped(m);
+  try { const wk = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); wk.onmessage = e => reply(e.data); wk.onerror = () => { post = m => setTimeout(() => reply(handle(m)), 30); busy = false; rebuild(true); }; post = m => wk.postMessage(m); } catch { post = m => setTimeout(() => reply(handle(m)), 30); } }
+let penOn = false, busy = false, again = false, ver = 0, lastSig = '', comps = [], lineSet = null, liveLines = null, seq = 0, liveBusy = false;
+function groups() { const id = new Map(S.polys.map(p => [p.id, p.id])), f = i => id.get(i) === i ? i : f(id.get(i)); for (const e of edges()) { const q = e.l !== null && partner(e); if (q) id.set(f(e.p.id), f(q.p.id)); } S.polys.forEach(p => { if (p.hole) id.set(f(p.id), f(p.hole)); }); const m = new Map(); S.polys.forEach(p => { const r = f(p.id); if (!m.has(r)) m.set(r, []); m.get(r).push(p); }); return [...m.values()]; }
+function rebuild(force) { const gs = groups(), done = gs.filter(q => q.every(p => p.l.every(l => l !== null))), left = edges().filter(e => e.l === null).length, msg = $('msg');
+  msg.hidden = done.length > 0; msg.textContent = !S.polys.length ? 'Draw a yellow shape above. Once every edge has a partner, the glued surface appears here.' : `${left} edge${left > 1 ? 's' : ''} still need${left > 1 ? '' : 's'} a partner. Pair them to close the surface.${left % 2 ? ' An odd number can’t all pair up, so add a vertex.' : ''}`;
+  if (!done.length) { comps = []; lineSet = null; lastSig = ''; ver++; $('info').hidden = true; $('ondraw').hidden = true; $('kind').hidden = true; $('wait').hidden = true; tags(); return paint(); }
+  const even = q => { const L = q.flatMap(p => p.v.map((a, i) => dist(a, p.v[(i+1)%p.v.length]))); return Math.max(...L) < 1.05*Math.min(...L); }; // stored maps suit equal sides only
+  const word = p => p.l.map((l, i) => p.d[i] > 0 ? letter(l) : letter(l).toUpperCase()).join(''), rel = (p, o) => ({ P: p.v.map(v => [v[0]-o[0], v[1]-o[1]]), w: p.l.map((l, i) => ({ l: 'e'+l, d: p.d[i] })) });
+  const cs = done.map(q => { const out = q.filter(p => !p.hole); return { hint: done.length === 1 && S.hk && S.hk.sig === wordsOf(S) ? { k: S.hk.k } : out.length === q.length && even(q) && HINTS[q.map(word).join('|')], ids: out.map(p => p.id), polys: out.flatMap(p => { const o = p.v[0]; try { return Topo.pieces(rel(p, o), holesOf(p).map(h => rel(h, o)), p.id+':').map(x => ({ ...x, id: p.id })); } catch { return [{ ...rel(p, o), id: p.id }]; } }) }; }), sig = JSON.stringify(cs.map(c => [c.ids, c.polys.map(q => [q.P.map(p => [p[0]-q.P[0][0], p[1]-q.P[0][1]].map(x => x.toFixed(2))), q.w])]))+kind;
+  if (sig === lastSig && !force) { mapAll(); return; } if (busy) { again = true; $('wait').hidden = false; return; } busy = true; lastSig = sig; $('wait').hidden = false; post({ type: 'build', ver: ++ver, kind, comps: cs }); }
+// Known good maps for common patterns (found by a long search), so these build quickly.
+const HINTS = { abcdABCD: { q: 70, mi: 1, r: 3 }, abcBdADC: { q: 17, mi: 1, r: 5 }, 'abcde|ABCDE': { q: 98, mi: 0, r: 2 }, abcdeABCDE: { q: 124, mi: 1, r: 0 }, aabbcc: { q: 19, mi: 1, r: 5 } };
+const NAMES = { o: ['Sphere', 'Torus', 'Double torus', 'Triple torus', 'Four-holed torus', 'Five-holed torus', 'Six-holed torus', 'Seven-holed torus', 'Eight-holed torus', 'Nine-holed torus', 'Ten-holed torus', 'Eleven-holed torus', 'Twelve-holed torus'], n: ['', 'Projective plane', 'Klein bottle', 'Three cross-caps'] };
+function cone(q) { const id = {}, f = k => id[k] === undefined || id[k] === k ? k : f(id[k]), ang = {}, E = edges().filter(e => q.includes(e.p)); const K = (e, end) => e.p.id+':'+(e.i+end)%e.p.v.length;
+  for (const e of E) { const o = partner(e), s = o.d === e.d; for (const t of [0, 1]) { const a = f(K(e, t)), b = f(K(o, s ? t : 1-t)); if (a !== b) id[a] = b; } }
+  for (const p of q) p.v.forEach((v, i) => { const n = p.v.length, a = p.v[mod(i-1, n)], b = p.v[(i+1)%n], k = f(p.id+':'+i); const z = mod(Math.atan2(a[1]-v[1], a[0]-v[0])-Math.atan2(b[1]-v[1], b[0]-v[0]), 2*Math.PI); ang[k] = (ang[k]||0)+(p.hole ? 2*Math.PI-z : z); }); return Object.values(ang).map(x => Math.round(x/Math.PI)); }
+function onBuilt(m) { busy = false; if (again) { again = false; lastSig = ''; return rebuild(); } if (m.ver !== ver) return; $('wait').hidden = true; const gs = groups();
+  scene.key = m.comps.map(c => c.key||'').join('/'); comps = m.comps.map(c => ({ ...c, group: gs.find(q => q.some(p => c.ids.includes(p.id))) })); let x = 0; const ok = comps.filter(c => !c.error); ok.forEach((c, i) => { if (i) x += ok[i-1].R+c.R+.5; c.x = x; }); ok.forEach(c => c.x -= x/2); scene.R = ok.length ? x/2+Math.max(...ok.map(c => c.R)) : 1;
+  const bad = comps.find(c => c.error); if (bad) { $('msg').hidden = false; $('msg').textContent = bad.error === 'big' ? 'That closes up into a surface with too many handles to show here. Try fewer edges.' : 'This one couldn’t be glued. Undo, or move a vertex and it will try again.'; }
+  $('ondraw').hidden = !ok.length; proj = null; $('info').hidden = !ok.length; if (ok.length) { const t = ok.map(c => { const { orientable: o, genus: g, V, E, F, chi } = c.info; return { n: NAMES[o ? 'o' : 'n'][g]||(o ? `Genus ${g} surface` : `${g} cross-caps`), s: c.group && c.group.some(p => p.hole) ? `χ = ${String(chi).replace('-', '−')}` : `V − E + F = ${V} − ${E} + ${F} = ${String(chi).replace('-', '−')}`, c: c.group && S.straight ? cone(c.group) : null }; });
+    $('info').children[0].textContent = t.map(q => q.n).join(' and '); const c = t.length === 1 && t[0].c, big = c && c.filter(k => k > 2); $('info').children[1].textContent = t.length > 1 ? `${t.length} separate surfaces` : t[0].s+(c ? big.length ? `, cone angle ${big.map(k => k+'π').join(', ')}` : ', flat everywhere' : ''); }
+  const rp = ok.some(c => !c.info.orientable && c.info.genus === 1); $('kind').hidden = !rp; $('kind').textContent = kind === 'boy' ? 'Show as cross-cap' : 'Show as Boy’s surface';
+  loadSurfaces(); lineSet = null; scene.skin = null; scene.asked = -1; mapAll(); loadFills(); }
+function sample(p, pts, side = 0) { const v = poly(p).v, step = Math.sqrt(signed(v))/110, out = [pts[0]], m = pts.length-1, close = [.002, .008, .03, .1, .3]; // extra points at the ends: near a cone point the surface moves fast
+  for (let i = 1; i <= m; i++) { const n = Math.max(1, Math.ceil(dist(pts[i-1], pts[i])/step)), P = t => out.push(mixp(pts[i-1], pts[i], t/n)); if (i === 1) close.forEach(P); for (let k = 1; k < n; k++) P(k); if (i === m) [...close].reverse().forEach(t => P(n-t)); P(n); } const hs = holesOf(poly(p)).filter(h => h.slit); if (hs.length && !side) for (const k of [0, out.length-1]) for (const h of hs) { const [d, t] = Topo.segDist(out[k], ...h.v); if (d < step*.01 && t > .001 && t < .999) out[k] = mixp(out[k], out[k ? k-1 : 1], .02); }
+  if (side) { const a = pts[0], b = pts[1], L = dist(a, b), nx = (b[1]-a[1])/L*side, ny = -(b[0]-a[0])/L*side; out.forEach((q, i) => { const t = dist(q, a)/L, z = L*.004*t*(1-t); out[i] = [q[0]+nx*z, q[1]+ny*z]; }); }
+  return { p, pts: out.map(q => [q[0]-v[0][0], q[1]-v[0][1]]) }; }
+function mapAll() { if (!comps.length || busy) return; const lines = [], meta = [], seen = new Set(); for (const e of edges()) if (e.l !== null && !seen.has(e.l)) { seen.add(e.l); lines.push(sample(host(e.p).id, e.d > 0 ? [e.a, e.b] : [e.b, e.a], e.p.slit ? e.d : 0)); meta.push({ l: e.l }); }
+  S.strokes.forEach((st, s) => { if (!live3(st)) st.forEach(q => { lines.push(sample(q.p, q.pts)); meta.push({ red: 1, s }); }); }); mapMeta = meta; post({ type: 'map', tag: 'all', ver, seq: ++seq, lines }); }
+const live3 = st => st[0] && st[0].s3 && st[0].s3.k === scene.key ? st[0].s3 : null; let mapMeta = [];
+function stitch(L) { const out = []; for (const l of L) { const p = out[out.length-1], n = p && p.a.length; if (l && p && l.red && p.red && l.s === p.s && l.comp === p.comp && Math.hypot(p.a[n-3]-l.a[0], p.a[n-2]-l.a[1], p.a[n-1]-l.a[2]) < .05*(comps[l.comp].R||1)) { const a = new Float32Array(n+l.a.length); a.set(p.a); a.set(l.a, n); p.a = a; } else out.push(l && { ...l }); } return out; }
+function mapLive() { if (liveBusy || busy || !comps.length || !live || !live.st) return; liveBusy = true; post({ type: 'map', tag: 'live', ver, seq: 0, lines: live.st.filter(q => q.pts.length > 1).map(q => sample(q.p, q.pts)) }); }
+function onMapped(m) { if (m.tag === 'live') { liveBusy = false; if (!live || m.ver !== ver) return; liveLines = m.lines; buildTubes('live', stitch(m.lines.map(l => l && { ...l, red: 1, s: 0, col: RED, r: .0125 }))); return paint(); }
+  if (m.ver !== ver || m.seq !== seq) return; lineSet = stitch(m.lines.map((l, i) => l && { ...l, ...mapMeta[i], col: mapMeta[i].red ? RED : colour(mapMeta[i].l), r: mapMeta[i].red ? .0125 : .0115 })); S.strokes.forEach((st, s) => { const t = live3(st); if (t) t.a.forEach(a => lineSet.push({ comp: t.c, a: Float32Array.from(a), red: 1, s: 'd'+s, col: RED, r: .0125 })); }); buildTubes('all', lineSet); floodAsk(); buildTubes('live', []); tags(); paint(); }
+
+/* ---------- 3D view ---------- */
+const cv = $('gl'), gl = cv.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: false }); const scene = { pan: [0, 0], R: 2, zoom: 1, alpha: .8, rot: null, buf: {} };
+const mul3 = (a, b) => Array.from({ length: 9 }, (_, i) => { const r = i/3|0, c = i%3; return a[r*3]*b[c]+a[r*3+1]*b[c+3]+a[r*3+2]*b[c+6]; }), RX = t => [1,0,0,0,Math.cos(t),-Math.sin(t),0,Math.sin(t),Math.cos(t)], RY = t => [Math.cos(t),0,Math.sin(t),0,1,0,-Math.sin(t),0,Math.cos(t)];
+scene.rot = mul3(RX(-.85), RY(0)); const spin = (ax, ay) => { scene.rot = mul3(mul3(RX(ax), RY(ay)), scene.rot); paint(); };
+const P3 = {}; if (gl) { const prog = (name, vs, fs, at, un) => { const o = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, 'precision highp float;'+fs]]) { const k = gl.createShader(t); gl.shaderSource(k, s); gl.compileShader(k); if (!gl.getShaderParameter(k, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(k)); gl.attachShader(o, k); } gl.linkProgram(o); P3[name] = { o, at: at.map(k => gl.getAttribLocation(o, k)), u: Object.fromEntries(un.map(k => [k, gl.getUniformLocation(o, k)])) }; };
+  const V = 'uniform mat3 R;uniform float x,d,sx,sy,b;uniform vec2 pan;varying vec3 Q;void put(vec3 p){vec3 q=R*p+vec3(x,0,0);Q=q;float w=d-q.z;gl_Position=vec4(q.x*sx+pan.x*w,q.y*sy+pan.y*w,(w-d-b)/d*w,w);}', Vu = ['pan','R','x','d','sx','sy','b'];
+  prog('surf', 'attribute vec3 p,n;varying vec3 M;'+V+'void main(){put(p);M=R*n;}', 'varying vec3 M,Q;uniform float d,g;void main(){vec3 v=normalize(vec3(0,0,d)-Q),n=normalize(M);if(dot(n,v)<0.)n=-n;float k=max(dot(n,normalize(vec3(-.45,.75,.7))),0.);gl_FragColor=vec4(g>.5?vec3(.74,.74,.77)+vec3(.24)*k:vec3(.12,.12,.15)+vec3(.25,.26,.3)*k,.8);}', ['p','n'], [...Vu, 'g']);
+  prog('ink', 'attribute vec3 p,c;attribute float e;varying vec3 C;varying float S;'+V+'void main(){put(p);C=c;S=e;}', 'varying vec3 C;varying float S;uniform float h;uniform vec3 g;void main(){if(h>0.&&S>=0.&&fract(S/h)>.5)discard;gl_FragColor=vec4(mix(C,g,h>0.?.42:0.),1.);}', ['p','c','e'], [...Vu, 'h', 'g']);
+  prog('fill', 'attribute vec3 p;'+V+'void main(){put(p);}', 'uniform float a;void main(){gl_FragColor=vec4(.94,.2,.16,a);}', ['p'], [...Vu, 'a']);
+  prog('line', 'attribute vec4 p;void main(){gl_Position=p;}', 'uniform vec4 c;void main(){gl_FragColor=c;}', ['p'], ['c']); } else { $('msg').hidden = false; $('msg').textContent = 'This browser has 3D graphics (WebGL) turned off, so the surface can’t be shown.'; }
+function buffer(arrs) { return arrs.map(a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW); return b; }); }
+function loadSurfaces() { if (!gl) return; (scene.surf||[]).forEach(s => s.b.forEach(b => gl.deleteBuffer(b))); scene.surf = comps.map(c => c.error ? null : { b: buffer([c.pos, c.nor]), n: c.pos.length/3, x: c.x, pos: c.pos, nor: c.nor, cross: c.cross }).filter(Boolean); }
+// Fills on the surface: a fine mesh of each polygon, textured with its fill raster.
+function loadFills() { if (!gl || !S || !comps.length || busy) return; if (penOn && !scene.skin && scene.asked !== ver) { scene.asked = ver; post({ type: 'skin', ver, ids: comps.filter(c => !c.error).flatMap(c => c.ids) }); } floodAsk(); }
+let fseq = 0, asking = null; const reds = () => (lineSet||[]).filter(l => l && l.red && l.path).map(l => ({ comp: l.comp, a: l.path })), relTo = f => { const v = poly(f.p).v[0]; return { p: f.p, at: [f.at[0]-v[0], f.at[1]-v[1]], at3: f.k === scene.key ? f.at3 : undefined }; };
+function floodAsk(probe) { if (!lineSet) return; if (!S.fills.length && !probe) { wash([]); return; } if (probe) asking = probe; post({ type: 'flood', ver, seq: ++fseq, curves: reds(), seeds: [...S.fills.map(relTo), ...(probe ? [{ ...relTo({ ...probe, at: probe.at }), at3: probe.at3, probe: true }] : [])] }); }
+function wash(list) { if (!gl) return; (scene.wash||[]).forEach(o => o.b.forEach(b => gl.deleteBuffer(b))); scene.wash = list.map(q => ({ b: buffer([q.pos]), n: q.pos.length/3, x: comps[q.comp].x })); paint(); }
+function onFlood(m) { if (m.ver !== ver) return; const pr = asking; if (pr && m.res.length > S.fills.length) { asking = null; const t = m.res[m.res.length-1]; if (!t) return; const same = S.fills.filter((f, i) => m.res[i] && m.res[i].lab === t.lab), before = snapState(); if (same.length) S.fills = S.fills.filter(f => !same.includes(f)); else if (t.share > .985) return say('That area isn’t closed off. Check for gaps in the red.', true); else S.fills.push({ p: pr.p, at: pr.at, at3: pr.at3, k: scene.key }); undo.push(before); redo = []; refill(); changed(true); return say('Tap a filled shape again to empty it.'); } if (m.seq === fseq) wash(m.wash); }
+let oldSkin = []; function onSkin(m) { if (m.ver !== ver) return; oldSkin.forEach(k => {  }); oldSkin = scene.skin = m.skins.map(k => ({ p: k.p, x: comps[k.comp].x, n: k.pos.length/3, pos: k.pos, at: k.at, b: [] })); proj = null; }
+const rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)/255);
+function buildTubes(name, lines) { if (!gl) return; (scene.buf[name]||[]).forEach(s => s.b.forEach(b => gl.deleteBuffer(b))); const by = new Map(), K = 8, C0 = cam(), z = scene.R/2.1*Math.min(1.15, 165/(scene.R*C0.sx*C0.w/2/C0.d)); // same pen width on any screen
+  for (const L of lines) { if (!L) continue; if (!by.has(L.comp)) by.set(L.comp, { p: [], c: [], e: [] }); const o = by.get(L.comp), col = rgb(L.col), P = []; for (let i = 0; i < L.a.length; i += 3) { const q = [L.a[i], L.a[i+1], L.a[i+2]]; if (!P.length || Math.hypot(...q.map((x, k) => x-P[P.length-1][k])) > .006) P.push(q); }
+    if (P.length > 4) { const Rr = comps[L.comp] ? comps[L.comp].R : 1, loop = L.red && Math.hypot(...P[0].map((x, k) => x-P[P.length-1][k])) < .02*Rr; const Z = smooth(P, .011*Rr, 9, loop); P.length = 0; P.push(...Z); if (L.red) L.path = new Float32Array(P.flat()); }
+    let ea = -1, eb = -1; const tri = (a, b, c) => { o.p.push(...a, ...b, ...c); o.c.push(...col, ...col, ...col); o.e.push(ea, ea, ea); }, quad = (a, b, c, d) => { o.p.push(...a, ...b, ...c, ...a, ...c, ...d); for (let i = 0; i < 6; i++) o.c.push(...col); o.e.push(ea, ea, eb, ea, eb, eb); }, nrm = v => { const l = Math.hypot(...v)||1; return v.map(x => x/l); }, crs = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+    const ball = (c, r) => { const m = 5, q = 8, at = (i, j) => { const t = Math.PI*i/m, f = 2*Math.PI*j/q; return [Math.sin(t)*Math.cos(f), Math.sin(t)*Math.sin(f), Math.cos(t)]; }, pt = n => n.map((x, k) => c[k]+r*x); for (let i = 0; i < m; i++) for (let j = 0; j < q; j++) { const a = at(i,j), b = at(i+1,j), d = at(i+1,j+1), e = at(i,j+1); tri(pt(a),pt(b),pt(d),a,b,d); tri(pt(a),pt(d),pt(e),a,d,e); } };
+    if (!P.length) continue; let u = null, prev = null, len = 0; P.forEach((q, i) => { const t = nrm(P[Math.min(i+1, P.length-1)].map((x, k) => x-P[Math.max(i-1, 0)][k])); if (!u) u = nrm(crs(t, Math.abs(t[0]) < .8 ? [1,0,0] : [0,1,0])); const dt = u[0]*t[0]+u[1]*t[1]+u[2]*t[2]; u = nrm(u.map((x, k) => x-dt*t[k])); const v = crs(t, u), ring = Array.from({ length: K }, (_, j) => { const a = 2*Math.PI*j/K, n = u.map((x, k) => x*Math.cos(a)+v[k]*Math.sin(a)); return [q.map((x, k) => x+L.r*z*n[k]), n]; });
+      const gap = i ? Math.hypot(...q.map((x, k) => x-P[i-1][k])) : 0; if (prev && gap < .35) { ea = len; eb = len += gap; for (let j = 0; j < K; j++) quad(prev[j][0], prev[(j+1)%K][0], ring[(j+1)%K][0], ring[j][0]); ea = eb = -1; } prev = ring; });
+    if (L.red || name === 'live') { ball(P[0], L.r*z); ball(P[P.length-1], L.r*z); }
+    else { const y = rgb(YEL), s0 = o.c.length; ball(P[0], .03*z); ball(P[P.length-1], .03*z); for (let i = s0; i < o.c.length; i++) o.c[i] = y[i%3]; // vertices
+      const m = P.length>>1; if (m > 2) { L.mid = P[m]; let b = m; while (b < P.length-1 && Math.hypot(...P[b].map((x, k) => x-P[m][k])) < .1) b++; const t = nrm(P[b].map((x, k) => x-P[m][k])), a = nrm(crs(t, Math.abs(t[0]) < .8 ? [1,0,0] : [0,1,0])), v = crs(t, a), tip = P[m].map((x, k) => x+t[k]*.12*z); for (let j = 0; j < 10; j++) { const R = f => a.map((x, k) => x*Math.cos(f)+v[k]*Math.sin(f)), n1 = R(2*Math.PI*j/10), n2 = R(2*Math.PI*(j+1)/10), q1 = P[m].map((x, k) => x+.036*z*n1[k]), q2 = P[m].map((x, k) => x+.036*z*n2[k]); tri(q1,q2,tip,n1,n2,n1); tri(q2,q1,P[m],t.map(x => -x),t.map(x => -x),t.map(x => -x)); } } } }
+  scene.buf[name] = [...by].map(([c, o]) => ({ b: buffer([new Float32Array(o.p), new Float32Array(o.c), new Float32Array(o.e)]), n: o.p.length/3, x: comps[c] ? comps[c].x : 0 })); }
+let queued = false; const paint = () => { if (!queued) { queued = true; requestAnimationFrame(render); } };
+const cam = () => { const w = scene.page ? scene.page[0] : cv.clientWidth, h = scene.page ? scene.page[1] : cv.clientHeight, d = scene.R*4.2, f = d*Math.min((w-56)/w, (h-40)/h*Math.min(1, h/w)*1.25)/(scene.R*1.06)*scene.zoom, a = Math.min(1, h/w*1.25), k = d/(scene.R*1.08)*scene.zoom*.92; const sx = w < h*1.3 ? k : k*h*1.3/w; return { w, h, d, sx, sy: sx*w/h, ox: scene.page ? 0 : scene.pan[0], oy: scene.page ? 0 : scene.pan[1] }; };
+let wideAt = 1; const thin = () => { if (!scene.page && lineSet && Math.abs(Math.log(scene.zoom/wideAt)) > .12) { wideAt = scene.zoom; buildTubes('all', lineSet); } };
+function render() { queued = false; thin(); if (!gl) return; const dpr = scene.page ? scene.page[2] : Math.min(2.5, devicePixelRatio||1), C = cam(), w = Math.round(C.w*dpr), h = Math.round(C.h*dpr); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } gl.viewport(0, Math.round(-10*dpr), w, h); gl.clearColor(...rgb(BG), 1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT); if (!comps.length) return;
+  const r = scene.rot, rm = [r[0],r[3],r[6],r[1],r[4],r[7],r[2],r[5],r[8]], size = [3,3,1], use = (name, b) => { const q = P3[name]; gl.useProgram(q.o); gl.uniformMatrix3fv(q.u.R, false, rm); gl.uniform1f(q.u.d, C.d); gl.uniform1f(q.u.sx, C.sx); gl.uniform1f(q.u.sy, C.sy); gl.uniform1f(q.u.b, b*scene.R); gl.uniform2f(q.u.pan, C.ox, C.oy); return q; };
+  const go = (q, o, dims) => { for (let i = 0; i < 4; i++) gl.disableVertexAttribArray(i); if (q.u.x) gl.uniform1f(q.u.x, o.x); q.at.forEach((k, i) => { if (k < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, o.b[i]); gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, dims[i], gl.FLOAT, false, 0, 0); }); gl.drawArrays(gl.TRIANGLES, 0, o.n); };
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); const surf = scene.surf||[], inks = ['all', 'live'].flatMap(k => scene.buf[k]||[]); let q;
+  // 1. depth of the clear surface, so we know what is in front and what is behind
+  gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.colorMask(false, false, false, false); q = use('surf', 0); surf.forEach(o => go(q, o, [3,3])); gl.colorMask(true, true, true, true); gl.depthMask(false);
+  const fills = a => { q = use('fill', .02); gl.uniform1f(q.u.a, a); for (const k of scene.wash||[]) go(q, k, [3]); };
+  // 2. everything on the far side: faint fill, dashed lines
+  gl.depthFunc(gl.GREATER); fills(.36); q = use('ink', .03); gl.uniform3f(q.u.g, ...rgb(BG)); gl.uniform1f(q.u.h, .06*scene.R/Math.max(1, scene.page ? 1 : scene.zoom)); inks.forEach(o => go(q, o, [3,3,1]));
+  // 3. the near side: optional shading, fill, outline, solid lines
+  gl.depthFunc(gl.LEQUAL); if (scene.shade) { q = use('surf', 0); gl.uniform1f(q.u.g, BG === '#ffffff' ? 1 : 0); surf.forEach(o => go(q, o, [3,3])); } fills(.62); outline(C, w, h, dpr); gl.depthMask(true); q = use('ink', .03); gl.uniform3f(q.u.g, ...rgb(BG)); gl.uniform1f(q.u.h, 0); inks.forEach(o => go(q, o, [3,3,1])); place(C); }
+/* The outline: where the surface turns away from the eye (normal at right angles to the line of sight). */
+let outBuf = null, outArr = new Float32Array(1 << 16);
+function outline(C, w, h, dpr) { const r = scene.rot, d = C.d, bias = .03*scene.R, q = P3.line; let n = 0; const push = (ax, ay, az, bx, by, bz, wd) => { // a thick segment in screen space
+    const wa = d-az, wb = d-bz, px = C.ox*w/2, py = C.oy*h/2, x0 = ax*C.sx/wa*w/2+px, y0 = ay*C.sy/wa*h/2+py, x1 = bx*C.sx/wb*w/2+px, y1 = by*C.sy/wb*h/2+py, za = (wa-d-bias)/d, zb = (wb-d-bias)/d; let tx = x1-x0, ty = y1-y0; const l = Math.hypot(tx, ty); if (l < 1e-3) return; tx *= wd/l; ty *= wd/l; if (n+24 > outArr.length) { const o = outArr; outArr = new Float32Array(o.length*2); outArr.set(o); }
+    const X0 = x0-tx*.6, Y0 = y0-ty*.6, X1 = x1+tx*.6, Y1 = y1+ty*.6, v = [X0-ty,Y0+tx,za, X0+ty,Y0-tx,za, X1+ty,Y1-tx,zb, X0-ty,Y0+tx,za, X1+ty,Y1-tx,zb, X1-ty,Y1+tx,zb]; for (let i = 0; i < 18; i += 3) { outArr[n++] = v[i]*2/w; outArr[n++] = v[i+1]*2/h; outArr[n++] = v[i+2]; outArr[n++] = 1; } };
+  const flush = c => { if (!n) return; gl.useProgram(q.o); gl.uniform4f(q.u.c, ...c); for (let i = 0; i < 4; i++) gl.disableVertexAttribArray(i); outBuf = outBuf||gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, outBuf); gl.bufferData(gl.ARRAY_BUFFER, outArr.subarray(0, n), gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(q.at[0]); gl.vertexAttribPointer(q.at[0], 4, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, n/4); n = 0; };
+  const p = new Float64Array(9), f = [0,0,0], e = [0,0,0,0,0,0];
+  for (const o of scene.surf||[]) if (o.cross) for (let i = 0; i < o.cross.length; i += 6) { const c = o.cross; for (let k = 0; k < 2; k++) { const a = c[i+k*3], b = c[i+k*3+1], z = c[i+k*3+2]; e[k*3] = r[0]*a+r[1]*b+r[2]*z+o.x; e[k*3+1] = r[3]*a+r[4]*b+r[5]*z; e[k*3+2] = r[6]*a+r[7]*b+r[8]*z; } push(...e, .4*dpr); } flush([...rgb(YEL), .6]);
+  for (const o of scene.surf||[]) { const A = o.pos, B = o.nor; for (let i = 0; i < A.length; i += 9) { for (let k = 0; k < 3; k++) { const j = i+k*3, a = A[j], b = A[j+1], c = A[j+2], u = B[j], v = B[j+1], t = B[j+2], x = r[0]*a+r[1]*b+r[2]*c+o.x, y = r[3]*a+r[4]*b+r[5]*c, z = r[6]*a+r[7]*b+r[8]*c; p[k*3] = x; p[k*3+1] = y; p[k*3+2] = z; f[k] = -x*(r[0]*u+r[1]*v+r[2]*t)-y*(r[3]*u+r[4]*v+r[5]*t)+(d-z)*(r[6]*u+r[7]*v+r[8]*t); }
+      if (f[0] > 0 === f[1] > 0 && f[1] > 0 === f[2] > 0) continue; let m = 0; for (let k = 0; k < 3; k++) { const g = (k+1)%3; if (f[k] > 0 !== f[g] > 0) { const s = f[k]/(f[k]-f[g]); for (let c = 0; c < 3; c++) e[m*3+c] = p[k*3+c]+(p[g*3+c]-p[k*3+c])*s; m++; } } push(e[0], e[1], e[2], e[3], e[4], e[5], dpr*.72); } } flush([...rgb(YEL), 1]); }
+function tags() { const L = (lineSet||[]).filter(l => l && l.mid); $('tags').innerHTML = L.map(l => `<span style="color:${l.col}">${letter(l.l)}</span>`).join(''); L.forEach((l, i) => l.el = $('tags').children[i]); }
+function spots(C) { const r = scene.rot; return (lineSet||[]).filter(l => l && l.mid && comps[l.comp]).map(l => { const p = l.mid, x = r[0]*p[0]+r[1]*p[1]+r[2]*p[2]+comps[l.comp].x, y = r[3]*p[0]+r[4]*p[1]+r[5]*p[2], z = r[6]*p[0]+r[7]*p[1]+r[8]*p[2], w = C.d-z; return { l, x: C.w/2*(1+x*C.sx/w+C.ox)+9, y: C.h/2*(1-y*C.sy/w-C.oy)-16, back: z < -.1 }; }); }
+function place(C) { if (scene.page) return; for (const { l, x, y, back } of spots(C)) if (l.el) { l.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; l.el.style.opacity = back ? .45 : 1; } }
+/* ---------- drawing on the surface ----------
+   The fill mesh knows which polygon point every surface point comes from. Find the nearest triangle under the finger,
+   read off the polygon point, and join successive points; a jump in the polygon means a paired edge was crossed. */
+let proj = null, pen = null; const compOf = id => comps.findIndex(c => c.ids && c.ids.includes(id));
+const screenOf = (x, comp) => { const C = cam(), r = scene.rot, z = r[6]*x[0]+r[7]*x[1]+r[8]*x[2], w = C.d-z; return [C.w/2*(1+(r[0]*x[0]+r[1]*x[1]+r[2]*x[2]+comps[comp].x)*C.sx/w+C.ox), C.h/2*(1-(r[3]*x[0]+r[4]*x[1]+r[5]*x[2])*C.sy/w-C.oy)+10, z]; };
+// start or stop exactly at the end of an earlier line on the visible side
+function snap3(s) { let b = null, bd = 15; for (const l of lineSet||[]) if (l && l.red) for (const k of [0, l.a.length-3]) { const x = [l.a[k], l.a[k+1], l.a[k+2]], q = screenOf(x, l.comp), d = dist(q, s); if (d < bd) { const h = under(q); if (h && Math.abs(h.z-q[2]) < .12) { bd = d; b = q.slice(0, 2); } } } return b; }
+function project3() { const C = cam(), r = scene.rot, bins = new Map(), B = 14, T = []; for (const k of scene.skin||[]) { const n = k.pos.length/3, X = new Float32Array(n), Y = new Float32Array(n), Z = new Float32Array(n); for (let i = 0; i < n; i++) { const a = k.pos[i*3], b = k.pos[i*3+1], c = k.pos[i*3+2], z = r[6]*a+r[7]*b+r[8]*c, w = C.d-z; X[i] = C.w/2*(1+(r[0]*a+r[1]*b+r[2]*c+k.x)*C.sx/w+C.ox); Y[i] = C.h/2*(1-(r[3]*a+r[4]*b+r[5]*c)*C.sy/w-C.oy)+10; Z[i] = z; }
+    const q = T.push({ k, X, Y, Z })-1; for (let i = 0; i < n; i += 3) { const x0 = Math.floor(Math.min(X[i], X[i+1], X[i+2])/B), x1 = Math.floor(Math.max(X[i], X[i+1], X[i+2])/B), y0 = Math.floor(Math.min(Y[i], Y[i+1], Y[i+2])/B), y1 = Math.floor(Math.max(Y[i], Y[i+1], Y[i+2])/B); if (x1-x0 > 60) continue; for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const h = y*4096+x; let L = bins.get(h); if (!L) bins.set(h, L = []); L.push(q, i); } } }
+  proj = { T, bins, B }; }
+function under(s) { if (!proj) project3(); const L = proj.bins.get(Math.floor(s[1]/proj.B)*4096+Math.floor(s[0]/proj.B)); if (!L) return null; let best = null; for (let e = 0; e < L.length; e += 2) { const { k, X, Y, Z } = proj.T[L[e]], i = L[e+1], ax = X[i], ay = Y[i], D = (X[i+1]-ax)*(Y[i+2]-ay)-(Y[i+1]-ay)*(X[i+2]-ax); if (Math.abs(D) < 1e-9) continue; const v = ((s[0]-ax)*(Y[i+2]-ay)-(s[1]-ay)*(X[i+2]-ax))/D, w = ((X[i+1]-ax)*(s[1]-ay)-(Y[i+1]-ay)*(s[0]-ax))/D, u = 1-v-w; if (u < -1e-3 || v < -1e-3 || w < -1e-3) continue; const z = u*Z[i]+v*Z[i+1]+w*Z[i+2]; if (!best || z > best.z) { const A = k.at, o = poly(k.p); if (!o) continue; best = { z, p: k.p, c: L[e], x: [0,1,2].map(c => u*k.pos[i*3+c]+v*k.pos[i*3+3+c]+w*k.pos[i*3+6+c]), q: [0,1].map(c => u*A[i*2+c]+v*A[i*2+2+c]+w*A[i*2+4+c]+o.v[0][c]) }; } } return best; }
+function plan(c, a, h) { // cheapest way from polygon point a (in shape c) to the hit h: straight there, or through one paired edge
+  const size = Math.sqrt(signed(poly(h.p).v)); let b = null; if (c === h.p) { const v = [h.q[0]-a[0], h.q[1]-a[1]], L = Math.hypot(...v); if (L < 1e-9) return { w: 0, v: [0, 0], size }; if (L < size*.3) { const r = trace(c, a, v); if (r.done && r.out.length === 1) return { w: L, v, size }; } }
+  for (const e of rim(poly(c))) { const f = e.l !== null && partner(e); if (!f || host(f.p).id !== h.p) continue; const flip = f.d !== e.d, t1 = Topo.segDist(a, e.a, e.b)[1], t2 = Topo.segDist(h.q, flip ? f.b : f.a, flip ? f.a : f.b)[1]; for (const t of [t1, t2, (t1+t2)/2]) { const x = mixp(e.a, e.b, t), y = mixp(f.a, f.b, flip ? 1-t : t), w = dist(a, x)+dist(y, h.q); if (!b || w < b.w) b = { w, x, y, v: [x[0]-a[0]+h.q[0]-y[0], x[1]-a[1]+h.q[1]-y[1]], size }; } } return b||{ w: 1e9, size }; }
+function reach3(s0, s1, depth) { // follow the finger from s0 to s1, halving the step until every hop is short in the polygon
+  const h = under(s1); if (!h) { if (depth < 5 && dist(s0, s1) > .3) { const m = mixp(s0, s1, .5); reach3(s0, m, depth+1); reach3(m, s1, depth+1); } else pen.off = true; return; }
+  if (pen.off) { pen.off = false; pen.broken = true; pen.st.push({ p: h.p, pts: [h.q] }); return; }
+  const c = pen.st[pen.st.length-1], a = c.pts[c.pts.length-1], q = plan(c.p, a, h); if (q.w > q.size*.03 && depth < 11) { const m = mixp(s0, s1, .5); reach3(s0, m, depth+1); reach3(m, s1, depth+1); return; }
+  if (q.w > q.size*.06) { pen.broken = true; pen.st.push({ p: h.p, pts: [h.q] }); return; }
+  if (q.x) { c.pts.push(q.x); pen.st.push({ p: h.p, pts: [q.y, h.q] }); } else if (q.w) c.pts.push(h.q); pen.v[0] += q.v[0]; pen.v[1] += q.v[1]; }
+function penDown(s) { if (!scene.skin) { loadFills(); say('Getting the surface ready. Try again in a moment.'); return; } proj = null; const h = under(s); if (!h) return say('Start on the surface.', true); if (redMode === 'fill') { pen = { fill: h, s }; return; } pen = { raw: [s], s, last: s, start: h, st: [{ p: h.p, pts: [h.q] }], v: [0, 0], broken: false }; }
+function penMove(s) { if (!pen || pen.fill) return; const L = dist(pen.last, s), n = Math.ceil(L/1.5); if (L < 1.5) return; pen.raw.push(s); const a = pen.last; for (let i = 1; i <= n; i++) reach3(mixp(a, s, (i-1)/n), mixp(a, s, i/n), 0); pen.last = s; show(); }
+const straightened = () => redMode === 'line' && S.straight && !pen.broken ? trace(pen.start.p, pen.start.q, pen.v).out : pen.st;
+const path3 = Q => { const out = [[]]; let last = null; for (const s of Q) { const h = under(s); if (!h) { if (out[out.length-1].length) out.push([]); last = null; continue; } if (last && (compOf(h.p) !== last.c || Math.hypot(...h.x.map((v, k) => v-last.x[k])) > .5)) out.push([]); out[out.length-1].push(...h.x); last = { c: compOf(h.p), x: h.x }; } return out.filter(a => a.length > 3); };
+function show() { live = { st: straightened().filter(q => q.pts.length > 1) }; draw(); if (redMode === 'line' && S.straight) return mapLive(); buildTubes('live', path3(pen.raw).map(a => ({ comp: compOf(pen.start.p), a: Float32Array.from(a), red: 1, s: 0, col: RED, r: .0125 }))); paint(); }
+function penUp() { const P = pen; if (!P) return; if (P.fill) { pen = null; const f = P.fill; return floodAsk({ p: f.p, at: f.q, at3: f.x }); }
+  if (redMode === 'line' && S.straight) { const st = straightened().filter(q => q.pts.length > 1); pen = null; live = null; return st.length ? commitRed(st, snapState(), .02/view.k) : draw(); }
+  let R = P.raw; if (R.length < 3) { pen = null; live = null; buildTubes('live', []); return draw(); } const a = snap3(R[0]), b = snap3(R[R.length-1]), loop = !a && !b && R.length > 12 && dist(P.last, P.s) < 18; if (a) R = [a, ...R.slice(1)]; if (b) R = [...R.slice(0, -1), b]; const Q = smooth(R, 3, 14, loop), h = under(Q[0]);
+  if (h) { Object.assign(P, { st: [{ p: h.p, pts: [h.q] }], v: [0, 0], broken: false, off: false, start: h }); for (let i = 1; i < Q.length; i++) { const n = Math.ceil(dist(Q[i-1], Q[i])/2); for (let j = 1; j <= n; j++) reach3(mixp(Q[i-1], Q[i], (j-1)/n), mixp(Q[i-1], Q[i], j/n), 0); } }
+  const s3 = path3(Q), c = compOf(P.start.p), st = P.st.filter(q => q.pts.length > 1).map(q => { const x = q.pts.map(p => p[0]), y = q.pts.map(p => p[1]), big = Math.hypot(Math.max(...x)-Math.min(...x), Math.max(...y)-Math.min(...y))*view.k > 14; return { p: q.p, pts: big ? rdp(smooth(q.pts, 2.5/view.k, 5, false), .1/view.k) : q.pts }; }); pen = null; live = null; if (!st.length || !s3.length) { buildTubes('live', []); return draw(); }
+  st[0].s3 = { k: scene.key, c, a: s3.map(a => a.map(v => +v.toFixed(4))) }; const before = snapState(); S.strokes.push(st); undo.push(before); redo = []; refill(true); changed(true); mapAll(); }
+$('ondraw').onclick = () => { penOn = !penOn; $('ondraw').setAttribute('aria-pressed', penOn); $('ondraw').textContent = penOn ? 'Stop drawing' : 'Draw on surface'; cv.classList.toggle('pen', penOn); if (penOn) { if (tool !== 'red') setTool('red'); loadFills(); say('Draw on the surface with the red tools. Two fingers turn it.'); } else say(tool === 'red' ? redHint() : HINT[tool]); };
+const slide = (x, y) => { const m = Math.max(0, scene.zoom*1.1-.2), c = v => Math.max(-m, Math.min(m, v)); scene.pan = [c(scene.pan[0]+2*x/cv.clientWidth), c(scene.pan[1]-2*y/cv.clientHeight)]; };
+const p3 = new Map(); let pz = 0, pm = null; const at3 = e => { const r = cv.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top]; }; cv.addEventListener('pointerdown', e => { try { cv.setPointerCapture(e.pointerId); } catch {} p3.set(e.pointerId, [e.clientX, e.clientY]); pz = 0; pm = null; if (penOn && e.button !== 2) { if (p3.size === 1) penDown(at3(e)); else if (pen) { pen = null; live = null; draw(); buildTubes('live', []); paint(); } } }); cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointermove', e => { const a = p3.get(e.pointerId); if (!a) return; const b = [e.clientX, e.clientY]; p3.set(e.pointerId, b); if (p3.size === 1 && penOn && !(e.buttons & 2)) return penMove(at3(e)); if (p3.size === 1 && (e.buttons & 2 || e.shiftKey) && !penOn) { slide(b[0]-a[0], b[1]-a[1]); return paint(); } if (p3.size === 1) return spin((b[1]-a[1])*.009, (b[0]-a[0])*.009); const [u, v] = [...p3.values()], d = dist(u, v); if (pz) scene.zoom = Math.min(12, Math.max(.4, scene.zoom*d/pz)); pz = d; const m = mixp(u, v, .5); if (pm) penOn ? spin((m[1]-pm[1])*.009, (m[0]-pm[0])*.009) : slide(m[0]-pm[0], m[1]-pm[1]); pm = m; paint(); });
+for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { p3.delete(e.pointerId); pz = 0; if (pen && !p3.size) t === 'pointerup' ? penUp() : (pen = null, live = null, draw()); });
+cv.addEventListener('wheel', e => { e.preventDefault(); scene.zoom = Math.min(12, Math.max(.4, scene.zoom*Math.exp(-e.deltaY*.0015))); paint(); }, { passive: false });
+cv.addEventListener('keydown', e => { const m = { ArrowLeft: [0,-.12], ArrowRight: [0,.12], ArrowUp: [-.12,0], ArrowDown: [.12,0] }[e.key]; if (m) { e.preventDefault(); spin(...m); } });
+$('see').onclick = () => { scene.shade = !scene.shade; $('see').textContent = scene.shade ? 'Clear' : 'Shade'; paint(); };
+$('kind').onclick = () => { kind = kind === 'boy' ? 'crosscap' : 'boy'; rebuild(); };
+
+/* ---------- light mode, PDF ---------- */
+const recolour = () => { if (lineSet) { lineSet.forEach(l => { if (l) l.col = l.red ? RED : colour(l.l); }); buildTubes('all', lineSet); } };
+function setMode(on) { light = on; ink(on); document.documentElement.classList.toggle('light', on); document.documentElement.dataset.theme = on ? 'light' : 'dark'; $('mode').setAttribute('aria-label', on ? 'Switch to dark mode' : 'Switch to light mode'); try { localStorage.setItem('gluing-light', on ? 1 : 0); } catch {} recolour(); if (lineSet) tags(); if (S) draw(); paint(); }
+$('mode').onclick = () => setMode(!light);
+const bytes = s => Uint8Array.from(s, c => c.charCodeAt(0));
+function pdfOf(canvas, w, h) { // one letter page holding one JPEG
+  const jpg = bytes(atob(canvas.toDataURL('image/jpeg', .93).split(',')[1])), out = []; let n = 0; const at = [], put = b => { const x = typeof b === 'string' ? bytes(b) : b; out.push(x); n += x.length; }, obj = (i, s) => { at[i] = n; put(`${i} 0 obj\n${s}\nendobj\n`); }, page = `q ${w} 0 0 ${h} 0 0 cm /I Do Q`;
+  put('%PDF-1.4\n'); obj(1, '<</Type/Catalog/Pages 2 0 R>>'); obj(2, '<</Type/Pages/Kids[3 0 R]/Count 1>>'); obj(3, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>`); obj(4, `<</Length ${page.length}>>\nstream\n${page}\nendstream`); at[5] = n; put(`5 0 obj\n<</Type/XObject/Subtype/Image/Width ${canvas.width}/Height ${canvas.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>\nstream\n`); put(jpg); put('\nendstream\nendobj\n'); const x = n; put(`xref\n0 6\n0000000000 65535 f \n${[1,2,3,4,5].map(i => String(at[i]).padStart(10, '0')+' 00000 n \n').join('')}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`); return new Blob(out, { type: 'application/pdf' }); }
+function sheet(kind) { // draw the page in dark ink on white, then put the screen back as it was
+  const wide = kind !== 'both' && false, PW = 612, PH = 792, Z = 3.2, c = document.createElement('canvas'); c.width = PW*Z; c.height = PH*Z; const p = c.getContext('2d'); p.fillStyle = '#fff'; p.fillRect(0, 0, c.width, c.height); const M = 40, both = kind === 'both', bw = PW-2*M, bh = both ? (PH-2*M-30)/2 : PH-2*M-30;
+  ink(true); recolour(); const old = { cx, W, H, view, sel }; try {
+    if (kind !== 'surf') { const k = document.createElement('canvas'); k.width = bw*Z; k.height = bh*Z; cx = k.getContext('2d'); W = bw; H = bh; paper = Z; sel = null; const P = S.polys.flatMap(q => q.v), x = P.map(q => q[0]), y = P.map(q => q[1]), a = Math.min(...x), b = Math.max(...x), d = Math.min(...y), f = Math.max(...y), s = Math.min((W-60)/(b-a), (H-60)/(f-d)); view = { k: s, x: W/2-s*(a+b)/2, y: H/2-s*(d+f)/2 }; draw(); p.drawImage(k, M*Z, M*Z); }
+    if (kind !== 'pad' && gl && comps.length) { const top = both ? M+bh+30 : M; scene.page = [bw, bh, Z]; const zoom = scene.zoom; scene.zoom = 1.12; buildTubes('all', lineSet); render(); p.drawImage(cv, M*Z, top*Z, bw*Z, bh*Z); p.setTransform(Z, 0, 0, Z, 0, 0); p.font = 'italic 17px KaTeX_Math,Georgia,serif'; p.textBaseline = 'top'; for (const q of spots(cam())) { p.globalAlpha = q.back ? .5 : 1; p.fillStyle = q.l.col; p.fillText(letter(q.l.l), M+q.x, top+q.y); } p.globalAlpha = 1; scene.zoom = zoom; p.fillStyle = '#222'; p.textAlign = 'center'; p.font = '14px KaTeX_Main,KaTeX_Math,Georgia,serif'; p.fillText($('info').children[0].textContent+',  '+$('info').children[1].textContent, PW/2, top+bh-6); if (both) { const y = M+bh+2; p.strokeStyle = '#222'; p.lineWidth = 1; p.beginPath(); p.moveTo(PW/2, y); p.lineTo(PW/2, y+24); p.moveTo(PW/2-5, y+18); p.lineTo(PW/2, y+24); p.lineTo(PW/2+5, y+18); p.stroke(); } }
+  } finally { ({ cx, W, H, view, sel } = old); paper = 0; scene.page = null; ink(light); recolour(); draw(); paint(); } return c; }
+/* Inside Claude, files are saved through its own save prompt. On an ordinary website the browser prints and downloads. */
+const own = !window.claude; let saver = null, shown = 'both', leaf = null; window.claude?.use?.('downloads').then(d => { saver = d; }, () => {}); $('doprint').hidden = !own;
+function preview(k) { shown = k; for (const b of document.querySelectorAll('#pdf [data-k]')) { b.setAttribute('aria-pressed', b.dataset.k === k); b.disabled = b.dataset.k !== 'pad' && !comps.some(c => !c.error); } leaf = sheet(k); $('page').replaceChildren(leaf); $('note').textContent = ''; }
+$('print').onclick = () => { if (!S.polys.length) return say('Draw something first.', true); $('pdf').showModal(); preview(comps.some(c => !c.error) ? 'both' : 'pad'); };
+document.querySelector('#pdf .kinds').onclick = e => { if (e.target.dataset.k) preview(e.target.dataset.k); }; $('closep').onclick = () => $('pdf').close(); $('pdf').onclick = e => { if (e.target === $('pdf')) $('pdf').close(); };
+$('doprint').onclick = async () => { $('paper').src = leaf.toDataURL('image/png'); await $('paper').decode(); $('pdf').close(); print(); };
+$('save').onclick = async () => { const file = pdfOf(leaf, 612, 792), name = { both: 'polygon-and-surface', pad: 'polygon', surf: 'surface' }[shown]+'.pdf', note = t => { $('note').textContent = t; }; if (own) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); return $('pdf').close(); }
+  if (!saver) return note('Saving isn’t available in this view. Open the page in a browser.'); try { await saver.save({ filename: name, data: file }); $('pdf').close(); say('PDF saved.'); } catch (x) { if (x.code !== 'declined') note(x.code === 'host_unavailable' ? 'This app can’t save files. Open the page in a browser to save the PDF.' : 'The PDF couldn’t be saved. Try again in a moment.'); } };
+
+/* ---------- start ---------- */
+function start(d) { let s = d && d.S; if (!s) try { s = localStorage.getItem('gluing-pad'); } catch {} try { restore(s); if (!S.polys.every(p => (p.slit || simple(p.v)) && p.l.length === p.v.length && (!p.hole || poly(p.hole))) || !S.polys.length) S = null; } catch { S = null; } if (!S) S = EX[0][1]();
+  let day = 0; try { day = +localStorage.getItem('gluing-light'); } catch {} if (day) setMode(true); let first = true; const ro = new ResizeObserver(() => { const r = $('top').getBoundingClientRect(), dpr = devicePixelRatio||1; W = r.width; H = r.height; pad.width = Math.round(W*dpr); pad.height = Math.round(H*dpr); if (W > 10) { fit(); first = false; } draw(); if (lineSet) buildTubes('all', lineSet); paint(); }); ro.observe($('top')); ro.observe($('bot')); setTool('red'); changed(); Promise.all(['italic 21px KaTeX_Math', '16px KaTeX_Main'].map(f => document.fonts?.load(f))).then(draw, () => {}); }
+S = EX[0][1](); const hot = window.claude?.hot; hot?.snapshot?.(() => ({ S: snapState() })); hot?.ready ? hot.ready(start) : start(hot?.data);
+}
+</script></body></html>
